@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .schemas import Settings
+from .drawings import drawing_signature, rectify_image
 
 
 def signature(sketch, settings):
@@ -46,32 +47,47 @@ class Store:
             ).fetchone()
         if not row:
             raise HTTPException(404, "Projet introuvable.")
-        return json.loads(row[0])
+        return self.normalize(json.loads(row[0]))
+
+    @staticmethod
+    def normalize(project):
+        for key in ("corrected", "correction", "clean_validation", "geometry", "views"):
+            project.setdefault(key, None)
+        project.setdefault(
+            "drawing_intention",
+            "Conserver la silhouette, les proportions et les ouvertures. Un trait net sur fond blanc.",
+        )
+        return project
 
     def projects(self):
         with self.connect() as db:
             return sorted(
-                [json.loads(r[0]) for r in db.execute("SELECT data FROM projects")],
+                [
+                    self.normalize(json.loads(r[0]))
+                    for r in db.execute("SELECT data FROM projects")
+                ],
                 key=lambda p: p["updated_at"],
                 reverse=True,
             )
 
     def create(self, name):
-        project = {
-            "id": uuid.uuid4().hex,
-            "name": name,
-            "revision": 0,
-            "created_at": time.time(),
-            "updated_at": time.time(),
-            "settings": Settings().model_dump(),
-            "stage": "sketch",
-            "dimensions": {"height": "", "width": "", "depth": "", "thickness": ""},
-            "original": None,
-            "sketch": None,
-            "crop": None,
-            "validated_variant_id": None,
-            "cad": None,
-        }
+        project = self.normalize(
+            {
+                "id": uuid.uuid4().hex,
+                "name": name,
+                "revision": 0,
+                "created_at": time.time(),
+                "updated_at": time.time(),
+                "settings": Settings().model_dump(),
+                "stage": "sketch",
+                "dimensions": {"height": "", "width": "", "depth": "", "thickness": ""},
+                "original": None,
+                "sketch": None,
+                "crop": None,
+                "validated_variant_id": None,
+                "cad": None,
+            }
+        )
         with self.connect() as db:
             db.execute(
                 "INSERT INTO projects VALUES (?,?)",
@@ -87,10 +103,36 @@ class Store:
             ).fetchone()
             if not row:
                 raise HTTPException(404, "Projet introuvable.")
-            project = json.loads(row[0])
+            project = self.normalize(json.loads(row[0]))
             if project["revision"] != revision:
                 raise HTTPException(
                     409, "Le projet a changé. Rechargez sa dernière version."
+                )
+            source_changed = (
+                "sketch" in changes and changes["sketch"] != project["sketch"]
+            )
+            correction_changed = (
+                "corrected" in changes and changes["corrected"] != project["corrected"]
+            )
+            drawing_changed = (
+                "drawing_intention" in changes
+                and changes["drawing_intention"] != project["drawing_intention"]
+            )
+            if source_changed:
+                changes = {**changes, "corrected": None, "correction": None}
+            if source_changed or correction_changed or drawing_changed:
+                changes = {**changes, "clean_validation": None}
+            if (
+                source_changed
+                or correction_changed
+                or drawing_changed
+                or (
+                    "clean_validation" in changes
+                    and changes["clean_validation"] != project["clean_validation"]
+                )
+            ):
+                project.update(
+                    validated_variant_id=None, geometry=None, views=None, cad=None
                 )
             if signature(
                 changes.get("sketch", project["sketch"]),
@@ -225,6 +267,10 @@ class Store:
                 raise HTTPException(
                     422, "Importez un croquis avant de lancer une génération."
                 )
+            if data.kind in ("render", "scene") and not project.get("clean_validation"):
+                raise HTTPException(
+                    422, "Validez un croquis propre avant de générer les rendus."
+                )
             parent = None
             if data.kind == "scene":
                 if not project["validated_variant_id"]:
@@ -239,6 +285,11 @@ class Store:
                 raise HTTPException(
                     409, "Une opération de ce type est déjà en cours pour ce projet."
                 )
+            source = project.get("corrected") or project["sketch"]
+            if data.kind not in ("clean", "analysis") and project.get(
+                "clean_validation"
+            ):
+                source = project["clean_validation"]["asset"]
             job = {
                 "id": uuid.uuid4().hex,
                 "project_id": project_id,
@@ -250,8 +301,12 @@ class Store:
                 "started_at": None,
                 "finished_at": None,
                 "settings": project["settings"],
-                "sketch": project["sketch"],
-                "signature": signature(project["sketch"], project["settings"]),
+                "sketch": source,
+                "signature": drawing_signature(project)
+                if data.kind == "clean"
+                else signature(source, project["settings"]),
+                "drawing_intention": project["drawing_intention"],
+                "variants": [],
                 "seed": data.seed if data.seed is not None else secrets.randbits(32),
                 "output": None,
                 "result": None,
@@ -269,6 +324,10 @@ class Store:
     def validate(self, project_id, data):
         with self.lock:
             project = self.assert_revision(project_id, data.revision)
+            if not project.get("clean_validation"):
+                raise HTTPException(
+                    422, "Validez un croquis propre avant de retenir un rendu."
+                )
             job = self.job(data.job_id)
             if (
                 job["project_id"] != project_id
@@ -277,11 +336,77 @@ class Store:
                 or not job["output"]
             ):
                 raise HTTPException(422, "Choisissez un rendu terminé de ce projet.")
-            if job["signature"] != signature(project["sketch"], project["settings"]):
+            source = (
+                project["clean_validation"]["asset"]
+                if project.get("clean_validation")
+                else (project.get("corrected") or project["sketch"])
+            )
+            if job["signature"] != signature(source, project["settings"]):
                 raise HTTPException(
                     422,
                     "Ce rendu correspond à un autre croquis ou à d’autres réglages. Reprenez ses réglages ou générez un nouveau rendu.",
                 )
             return self.update(
                 project_id, data.revision, {"validated_variant_id": job["id"]}
+            )
+
+    def rectify(self, project_id, data):
+        with self.lock:
+            p = self.assert_revision(project_id, data.revision)
+            if not p["sketch"]:
+                raise HTTPException(
+                    422,
+                    "Importez puis recadrez une vue avant de corriger sa perspective.",
+                )
+            try:
+                with Image.open(self.asset_path(p["sketch"]["id"])) as image:
+                    corrected = self.save_image(
+                        rectify_image(image, data.corners),
+                        "croquis-perspective-corrigee.png",
+                    )
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            return self.update(
+                project_id,
+                data.revision,
+                {"corrected": corrected, "correction": {"corners": data.corners}},
+            )
+
+    def validate_drawing(self, project_id, data):
+        with self.lock:
+            p = self.assert_revision(project_id, data.revision)
+            job = self.job(data.job_id)
+            if (
+                job["project_id"] != project_id
+                or job["kind"] != "clean"
+                or job["status"] != "succeeded"
+                or job["signature"] != drawing_signature(p)
+            ):
+                raise HTTPException(
+                    422,
+                    "Choisissez une proposition de croquis terminée correspondant à votre cadrage et votre intention actuels.",
+                )
+            variant = next(
+                (
+                    v
+                    for v in job.get("variants", [])
+                    if v["asset"]["id"] == data.asset_id
+                ),
+                None,
+            )
+            if not variant:
+                raise HTTPException(
+                    422, "Cette variante n’appartient pas aux propositions du croquis."
+                )
+            return self.update(
+                project_id,
+                data.revision,
+                {
+                    "clean_validation": {
+                        "asset": variant["asset"],
+                        "job_id": job["id"],
+                        "signature": job["signature"],
+                        "validated_at": time.time(),
+                    }
+                },
             )

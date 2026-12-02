@@ -1888,3 +1888,18 @@ input::placeholder {
     --crop-max-height: 320px;
   }
 }
+.perspective-overlay { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; touch-action: none; }
+.perspective-overlay circle { cursor: grab; outline: none; }
+.perspective-overlay circle:focus { stroke: #242824; }
+.drawing-preparation { margin-top: 24px; display: flex; flex-direction: column; gap: 16px; }
+.drawing-preparation textarea { border: 1px solid #d5d8ce; border-radius: 6px; padding: 12px; font: inherit; font-size: 13px; resize: vertical; }
+.drawing-preparation details { font-size: 12px; }
+.corner-inputs { display: grid; grid-template-columns: 1fr 54px 54px; gap: 6px; align-items: center; margin: 10px 0; font-size: 11px; }
+.corner-inputs input { width: 100%; padding: 6px; border: 1px solid #d5d8ce; border-radius: 4px; background: white; }
+.drawing-comparison { display: flex; gap: 10px; font-size: 11px; }
+.drawing-comparison button { padding: 8px; border: 1px solid #d5d8ce; border-radius: 5px; }
+.drawing-variants { padding: 18px; border: 1px solid #d5d8ce; border-radius: 8px; }
+.drawing-variants h2 { font-size: 15px; margin-bottom: 15px; }
+.drawing-variants .variant-list { display: flex; overflow-x: auto; gap: 12px; }
+.drawing-variants .variant-button { flex: 1 0 110px; }
+.drawing-variants .variant-image img { width: 100%; height: 100%; object-fit: contain; }

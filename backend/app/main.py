@@ -19,6 +19,8 @@ from .schemas import (
     Validation,
     CadRequest,
     CadValidation,
+    Rectify,
+    DrawingValidation,
 )
 from .store import Store
 from .jobs import Worker
@@ -97,6 +99,14 @@ def create_app(data_dir=None, start_worker=False):
     @app.post("/api/projects/{project_id}/crop")
     def crop(project_id: str, data: Crop):
         return present(store.crop(project_id, data))
+
+    @app.post("/api/projects/{project_id}/rectify")
+    def rectify(project_id: str, data: Rectify):
+        return present(store.rectify(project_id, data))
+
+    @app.post("/api/projects/{project_id}/drawing/validate")
+    def validate_drawing(project_id: str, data: DrawingValidation):
+        return present(store.validate_drawing(project_id, data))
 
     @app.get("/api/assets/{asset_id}")
     def image(asset_id: str):

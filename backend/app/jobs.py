@@ -66,6 +66,45 @@ class Worker:
                     result=result,
                     finished_at=time.time(),
                 )
+            elif job["kind"] == "clean":
+                with Image.open(image_path) as image:
+                    content = control_image(image)
+                variants = []
+                for index, (name, denoise) in enumerate(
+                    (
+                        ("Trait fidèle", 0.22),
+                        ("Trait net", 0.34),
+                        ("Trait affirmé", 0.46),
+                    )
+                ):
+                    if self.stop.is_set():
+                        raise RuntimeError(
+                            "Préparation des croquis interrompue. Relancez les propositions."
+                        )
+                    progress(phase=f"Proposition de croquis {index + 1}/3 · {name}")
+                    seed = (job["seed"] + index) % 4294967296
+                    output = self.comfy.generate(
+                        content,
+                        job["settings"],
+                        seed,
+                        progress,
+                        self.stop,
+                        mode="clean",
+                        intention=job["drawing_intention"],
+                        denoise=denoise,
+                    )
+                    asset = self.store.import_image(
+                        output, f"croquis-propre-{index + 1}.png"
+                    )
+                    variants.append(
+                        {"asset": asset, "seed": seed, "name": name, "denoise": denoise}
+                    )
+                    progress(variants=variants)
+                progress(
+                    status="succeeded",
+                    phase="Trois croquis proposés · à contrôler",
+                    finished_at=time.time(),
+                )
             elif job["kind"] == "scene":
                 progress(phase="Détourage local du rendu validé")
                 with Image.open(self.store.asset_path(job["source"]["id"])) as image:

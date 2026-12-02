@@ -6,6 +6,7 @@ interface SidebarProps {
   stage: Stage;
   sketch: Sketch;
   renderValidated: boolean;
+  sketchValidated?: boolean;
   onStageChange: (stage: Stage) => void;
   onImport: () => void;
   onRename: () => void;
@@ -22,6 +23,7 @@ export function Sidebar({
   stage,
   sketch,
   renderValidated,
+  sketchValidated = false,
   onStageChange,
   onImport,
   onRename,
@@ -54,7 +56,8 @@ export function Sidebar({
       <nav className="workflow-nav" aria-label="Étapes du projet">
         {steps.map((step) => {
           const completed =
-            step.id === "sketch" || (step.id === "renders" && renderValidated);
+            (step.id === "sketch" && sketchValidated) ||
+            (step.id === "renders" && renderValidated);
           return (
             <button
               key={step.id}

@@ -11,9 +11,26 @@ from test_projects import image_bytes
 
 def project_with_sketch(client):
     p = client.post("/api/projects", json={"name": "Chaise"}).json()
-    return client.post(
+    p = client.post(
         f"/api/projects/{p['id']}/sketch?revision=0",
         files={"file": ("chair.png", image_bytes(), "image/png")},
+    ).json()
+    url = f"/api/projects/{p['id']}"
+    job = client.post(
+        url + "/jobs", json={"revision": p["revision"], "kind": "clean"}
+    ).json()
+    client.app.state.store.update_job(
+        job["id"],
+        status="succeeded",
+        variants=[{"asset": p["sketch"], "name": "Trait fidèle", "seed": 1}],
+    )
+    return client.post(
+        url + "/drawing/validate",
+        json={
+            "revision": p["revision"],
+            "job_id": job["id"],
+            "asset_id": p["sketch"]["id"],
+        },
     ).json()
 
 

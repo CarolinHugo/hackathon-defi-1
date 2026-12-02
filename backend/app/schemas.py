@@ -39,6 +39,7 @@ class PatchProject(Input):
     settings: Settings | None = None
     dimensions: dict[str, str] | None = None
     stage: Literal["sketch", "renders", "fabrication"] | None = None
+    drawing_intention: str | None = Field(default=None, max_length=2000)
 
     @field_validator("name")
     @classmethod
@@ -58,7 +59,7 @@ class Crop(Input):
 
 class JobRequest(Input):
     revision: int = Field(ge=0)
-    kind: Literal["render", "analysis", "scene"] = "render"
+    kind: Literal["render", "analysis", "scene", "clean"] = "render"
     seed: int | None = Field(default=None, ge=0, le=4294967295)
 
 
@@ -76,3 +77,14 @@ class CadRequest(Input):
 class CadValidation(Input):
     revision: int = Field(ge=0)
     cad_id: str
+
+
+class Rectify(Input):
+    revision: int = Field(ge=0)
+    corners: list[tuple[float, float]] = Field(min_length=4, max_length=4)
+
+
+class DrawingValidation(Input):
+    revision: int = Field(ge=0)
+    job_id: str
+    asset_id: str

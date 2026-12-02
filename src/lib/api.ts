@@ -25,6 +25,10 @@ export interface Project {
   crop: { x: number; y: number; width: number; height: number } | null;
   validated_variant_id: string | null;
   updated_at: number;
+  corrected?: Asset | null;
+  correction?: { corners: [number, number][] } | null;
+  drawing_intention?: string;
+  clean_validation?: { asset: Asset; job_id: string; signature: string } | null;
   jobs: Job[];
   cad: {
     id: string;
@@ -36,7 +40,7 @@ export interface Project {
 export interface Job {
   id: string;
   project_id: string;
-  kind: "render" | "analysis" | "scene";
+  kind: "render" | "analysis" | "scene" | "clean";
   status: "queued" | "running" | "succeeded" | "failed";
   phase: string;
   error: string | null;
@@ -53,9 +57,14 @@ export interface Job {
     cotes_lisibles: string[];
   } | null;
   parent_id: string | null;
+  variants?: { asset: Asset; name: string; seed: number }[];
+  drawing_intention?: string;
 }
 export type ProjectChanges = Partial<
-  Pick<Project, "name" | "settings" | "dimensions" | "stage">
+  Pick<
+    Project,
+    "name" | "settings" | "dimensions" | "stage" | "drawing_intention"
+  >
 >;
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {

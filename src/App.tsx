@@ -98,6 +98,7 @@ export default function App() {
         stage={project.stage}
         sketch={sketch}
         renderValidated={Boolean(project.validated_variant_id)}
+        sketchValidated={Boolean(project.clean_validation)}
         onStageChange={(stage) => void patch({ stage })}
         onImport={() => fileInput.current?.click()}
         onRename={() => setRenameOpen(true)}
@@ -166,6 +167,22 @@ export default function App() {
                 void action(
                   () => data.upload(file),
                   "Croquis enregistré en local.",
+                )
+              }
+              onRectify={(corners) =>
+                void action(
+                  () => data.perform("/rectify", { corners }),
+                  "Perspective corrigée, original conservé.",
+                )
+              }
+              onGenerate={() => void action(() => data.generate("clean"))}
+              onIntentionChange={(drawing_intention) =>
+                void patch({ drawing_intention })
+              }
+              onValidateDrawing={(job_id, asset_id) =>
+                void action(
+                  () => data.perform("/drawing/validate", { job_id, asset_id }),
+                  "Croquis propre validé pour la suite.",
                 )
               }
               onCrop={(crop) =>

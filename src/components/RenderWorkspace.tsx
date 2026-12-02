@@ -62,8 +62,10 @@ export function RenderWorkspace({
     selected && project.validated_variant_id === selected.id,
   );
   const matching =
+    Boolean(project.clean_validation) &&
     selected?.kind === "render" &&
-    selected.sketch.id === project.sketch?.id &&
+    selected.sketch.id ===
+      (project.clean_validation?.asset ?? project.sketch)?.id &&
     ["finish", "intention", "camera"].every(
       (key) =>
         selected.settings[key as keyof Settings] ===
@@ -214,6 +216,12 @@ export function RenderWorkspace({
         </section>
       </div>
       <aside className="inspector" aria-label="Personnalisation du rendu">
+        {!project.clean_validation && (
+          <p className="job-error">
+            Validez d’abord un croquis propre dans l’étape Croquis. Les anciens
+            rendus restent consultables.
+          </p>
+        )}
         {view === "render" ? (
           <>
             <section>
@@ -287,7 +295,7 @@ export function RenderWorkspace({
             <button
               className="button button-primary w-full"
               onClick={() => onGenerate("render")}
-              disabled={busy || Boolean(active) || !project.sketch}
+              disabled={busy || Boolean(active) || !project.clean_validation}
             >
               <Sparkles size={17} />
               {active?.kind === "render"
@@ -370,7 +378,8 @@ export function RenderWorkspace({
                   : ""}
                 .
               </p>
-              {selected.sketch.id === project.sketch?.id && (
+              {selected.sketch.id ===
+                (project.clean_validation?.asset ?? project.sketch)?.id && (
                 <button
                   className="text-button"
                   onClick={() => onSettings(selected.settings)}

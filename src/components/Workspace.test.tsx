@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { RenderWorkspace } from "./RenderWorkspace";
 import { FabricationWorkspace } from "./FabricationWorkspace";
+import { SketchWorkspace } from "./SketchWorkspace";
 import type { Job, Project } from "../lib/api";
 
 const asset = {
@@ -68,6 +69,41 @@ function job(
 }
 afterEach(cleanup);
 
+test("render stage is gated by explicit clean sketch validation", () => {
+  const callbacks = {
+    onImport: vi.fn(),
+    onContinue: vi.fn(),
+    onDrop: vi.fn(),
+    onCrop: vi.fn(),
+    onRectify: vi.fn(),
+    onGenerate: vi.fn(),
+    onIntentionChange: vi.fn(),
+    onValidateDrawing: vi.fn(),
+  };
+  const { rerender } = render(
+    <SketchWorkspace project={project} busy={false} {...callbacks} />,
+  );
+  expect(
+    (
+      screen.getByRole("button", {
+        name: "Passer aux rendus",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+  rerender(
+    <SketchWorkspace
+      project={{
+        ...project,
+        clean_validation: { asset, job_id: "clean", signature: "source" },
+      }}
+      busy={false}
+      {...callbacks}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Passer aux rendus" }));
+  expect(callbacks.onContinue).toHaveBeenCalledOnce();
+});
+
 test("lifestyle gallery only presents scenes from the currently validated furniture", () => {
   const { container } = render(
     <RenderWorkspace
@@ -89,9 +125,7 @@ test("lifestyle gallery only presents scenes from the currently validated furnit
       onShowSketch={vi.fn()}
     />,
   );
-  fireEvent.click(
-    screen.getByRole("button", { name: "En situation" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "En situation" }));
   expect(container.querySelector('img[src="/scene-a.png"]')).toBeNull();
   expect(container.querySelector('img[src="/render-b.png"]')).not.toBeNull();
 });

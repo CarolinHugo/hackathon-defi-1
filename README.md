@@ -43,7 +43,7 @@ Ouvrir [l’atelier local](http://127.0.0.1:5173/). L’API écoute uniquement s
 
 ## Parcours disponible
 
-1. Créer ou choisir un projet. Importer une image JPG, PNG ou WebP, puis recadrer une seule vue. Le croquis original est conservé.
+1. Créer ou choisir un projet. Importer une image JPG, PNG ou WebP, puis recadrer une seule vue. Redresser le plan photographié avec les quatre coins réglables. ComfyUI propose trois croquis au trait guidés par votre intention. Comparer les propositions au dessin de départ et valider explicitement le croquis propre avant les rendus. Le croquis original est conservé.
 2. Choisir la finition et l’intention. Lancer le rendu avec DreamShaper 8, ControlNet Lineart et LCM. L’analyse facultative avec Qwen décrit les éléments visibles et n’invente pas de cotes.
 3. Comparer les rendus conservés et valider une proposition. Modifier le croquis, la finition, l’intention ou l’angle demande une nouvelle validation.
 4. Demander une vue studio ou une mise en situation. Le décor est généré séparément, puis la chaise détourée y est composée. Contrôler le détourage et la cohérence de la lumière. Une vue absente du croquis est une interprétation à valider. Pour conserver sa géométrie, recadrer le dessin correspondant.
