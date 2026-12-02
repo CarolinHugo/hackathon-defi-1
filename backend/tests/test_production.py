@@ -1,8 +1,7 @@
 import json
 import ezdxf
 import pytest
-from shapely.geometry import Polygon
-from app.production import ProductionParameters, generate_production, place_parts
+from app.production import ProductionParameters, generate_production
 from app.source_geometry import write_geometry
 from test_source_geometry import spec
 
