@@ -98,6 +98,18 @@ def ready_project(client):
     return p, url
 
 
+def document_preparation(client, project, url):
+    from test_workshop_plan import reviewed_parameters
+
+    chosen = reviewed_parameters(project["production"]["metadata"]["manufacturing"])
+    response = client.post(
+        url + "/production",
+        json={"revision": project["revision"], "parameters": chosen.model_dump()},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 def test_package_requires_confirmation_and_preserves_every_selected_artifact(tmp_path):
     import io, zipfile
     from fastapi.testclient import TestClient
@@ -116,6 +128,8 @@ def test_package_requires_confirmation_and_preserves_every_selected_artifact(tmp
             c.get(url + "/package", params={"expected_production_id": pid}).status_code
             == 422
         )
+        p = document_preparation(c, p, url)
+        pid = p["production"]["id"]
         p = c.post(
             url + "/production/validate",
             json={"revision": p["revision"], "production_id": pid},
@@ -184,6 +198,7 @@ def test_new_scene_attempt_does_not_change_retained_lifestyle_or_package(tmp_pat
             url + "/production",
             json={"revision": p["revision"], "parameters": parameters().model_dump()},
         ).json()
+        p = document_preparation(c, p, url)
         p = c.post(
             url + "/production/validate",
             json={"revision": p["revision"], "production_id": p["production"]["id"]},

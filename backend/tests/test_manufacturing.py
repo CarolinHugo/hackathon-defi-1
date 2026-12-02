@@ -131,7 +131,7 @@ def test_human_confirmation_cannot_override_a_blocked_manufacturing_report(tmp_p
             **p["production"],
             "metadata": {
                 **p["production"]["metadata"],
-                "manufacturing": {"version": 2, "ready": False},
+                "manufacturing": {"version": 3, "ready": False},
             },
         }
         p = client.app.state.store.update(

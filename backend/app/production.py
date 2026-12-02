@@ -14,6 +14,12 @@ from shapely import affinity
 from shapely.geometry import Polygon
 
 from .schemas import Input
+from .workshop_plan import (
+    WorkshopPlan,
+    CornerPlan,
+    prepare_report,
+    write_workshop_files,
+)
 
 
 class ProductionParameters(Input):
@@ -24,6 +30,8 @@ class ProductionParameters(Input):
     bending: Literal["laminated"]
     plies: int = Field(ge=2, le=20)
     assembly_notes: str = Field(min_length=12, max_length=2000)
+    workshop: WorkshopPlan | None = None
+    corner_plan: CornerPlan | None = None
 
     @model_validator(mode="after")
     def cutter_fits_gap(self):
@@ -214,7 +222,7 @@ def generate_production(
     from .manufacturing import manufacturing_report, write_manufacturing_files
 
     report = manufacturing_report(placed, parameters)
-    report["geometry_fingerprint"] = data["fingerprint"]
+    prepare_report(report, parameters, data["fingerprint"])
     write_manufacturing_files(report, directory)
     vectors(placed, parameters, directory)
     shutil.copyfile(
@@ -275,8 +283,7 @@ def generate_production(
     from .production_plans import write_plans
 
     write_plans(data, parameters, placed, report, directory)
-    guide = f"""<!doctype html><html lang="fr"><meta charset="utf-8"><title>Guide d’assemblage</title><style>body{{font:16px system-ui;max-width:850px;margin:50px auto;line-height:1.6;padding:20px}}h1{{font-size:30px}}pre{{white-space:pre-wrap}}</style><h1>Du tracé au montage</h1><p>Modèle lié au croquis {escape(data["source_asset_id"])}. Empreinte : {data["fingerprint"]}.</p><ol><li>Contrôler le modèle STEP/GLB et le plan coté, le matériau, le fil du bois et les rayons de la fraise. Faire une simulation FAO et un essai à échelle réduite.</li><li>Découper {parameters.plies} plis repérés de coque, développés chacun à leur rayon, de {d["shell_thickness"] / parameters.plies:g} mm et les deux flancs de {d["frame_thickness"]:g} mm. Les ouvertures sont incluses dans le calque CUT. Aucune compensation outil n’est appliquée.</li><li>Préparer le moule de cintrage d’après le profil Y/Z fourni dans parameters.json. Vérifier la capacité de cintrage des plis, le rayon minimal et la colle avec l’atelier. Lameller-coller la coque jusqu’à {d["shell_thickness"]:g} mm selon le procédé retenu ; calibrer le retour élastique sur un essai.</li><li>Mettre la coque et les flancs en position à l’aide du modèle 3D. Vérifier les contacts, l’assise, l’équerrage, puis préparer les fixations selon votre choix ci-dessous. Les emplacements de perçage restent à définir en atelier.</li><li>Monter à blanc, vérifier les appuis et les jeux, finir le bois et contrôler la stabilité ainsi que la résistance avant usage.</li></ol><h2>Assemblage choisi</h2><pre>{escape(parameters.assembly_notes)}</pre><p>Le STEP contient les mêmes volumes facettés que les rendus. Les contours sont nominaux, sans parcours machine.</p></html>"""
-    (directory / "assembly-guide.html").write_text(guide)
+    write_workshop_files(data, parameters, report, directory)
     return {
         "files": sorted(p.name for p in directory.iterdir()),
         "metadata": metadata,
