@@ -10,19 +10,21 @@ export function useProject(onError: (message: string) => void) {
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState("");
   const committed = useRef<Project | null>(null);
-  const pending = useRef<{ key: number; changes: ProjectChanges }[]>([]);
+  const pending = useRef<
+    { key: number; projectId: string; changes: ProjectChanges }[]
+  >([]);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const sequence = useRef(0);
+  const initialized = useRef(false);
   const errorHandler = useRef(onError);
   errorHandler.current = onError;
 
   function publish() {
     if (!committed.current) return;
     setProject(
-      pending.current.reduce(
-        (p, item) => ({ ...p, ...item.changes }),
-        committed.current,
-      ),
+      pending.current
+        .filter((item) => item.projectId === committed.current!.id)
+        .reduce((p, item) => ({ ...p, ...item.changes }), committed.current),
     );
     setSaving(pending.current.length > 0);
   }
@@ -63,16 +65,26 @@ export function useProject(onError: (message: string) => void) {
   }
 
   useEffect(() => {
+    if (initialized.current) return;
+    initialized.current = true;
     void load();
   }, []);
 
+  function enqueue<T>(run: () => Promise<T>): Promise<T> {
+    const task = queue.current.then(run);
+    queue.current = task.catch(() => {});
+    return task;
+  }
+
   function patch(changes: ProjectChanges) {
     const key = ++sequence.current;
-    pending.current.push({ key, changes });
+    const projectId = committed.current!.id;
+    pending.current.push({ key, projectId, changes });
     publish();
-    const task = queue.current.then(async () => {
+    const task = enqueue(async () => {
       const current = committed.current!;
       try {
+        requireProject(projectId);
         const next = await api<Project>(projectPath(current.id), {
           method: "PATCH",
           body: JSON.stringify({ revision: current.revision, ...changes }),
@@ -91,67 +103,81 @@ export function useProject(onError: (message: string) => void) {
         publish();
       }
     });
-    queue.current = task.catch(() => {});
     return task;
   }
 
-  async function perform(suffix: string, body: unknown) {
-    await queue.current;
-    const current = committed.current!;
-    const next = await api<Project>(projectPath(current.id) + suffix, {
-      method: "POST",
-      body: JSON.stringify({ revision: current.revision, ...(body as object) }),
-    });
-    accept(next);
-    return next;
+  function requireProject(id: string) {
+    if (committed.current?.id !== id)
+      throw new Error(
+        "Le projet actif a changé. Reprenez la modification dans le projet concerné.",
+      );
+    return committed.current;
   }
 
-  async function upload(file: File) {
-    await queue.current;
-    const current = committed.current!;
-    const form = new FormData();
-    form.append("file", file);
-    accept(
-      await api<Project>(
-        `${projectPath(current.id)}/sketch?revision=${current.revision}`,
-        { method: "POST", body: form },
-      ),
-    );
-  }
-
-  async function select(id: string) {
-    await queue.current;
-    accept(await api<Project>(projectPath(id)));
-  }
-  async function create() {
-    await queue.current;
-    accept(
-      await api<Project>("/projects", {
+  function perform(suffix: string, body: unknown) {
+    const id = committed.current!.id;
+    return enqueue(async () => {
+      const current = requireProject(id);
+      const next = await api<Project>(projectPath(current.id) + suffix, {
         method: "POST",
-        body: JSON.stringify({ name: "Nouveau meuble" }),
-      }),
-    );
-  }
-  async function refresh() {
-    await queue.current;
-    const current = committed.current;
-    if (!current) return;
-    const next = await api<Project>(projectPath(current.id));
-    if (
-      committed.current?.id === next.id &&
-      next.revision >= committed.current.revision
-    )
+        body: JSON.stringify({
+          revision: current.revision,
+          ...(body as object),
+        }),
+      });
       accept(next);
-  }
-  async function generate(kind: Job["kind"]) {
-    await queue.current;
-    const current = committed.current!;
-    const job = await api<Job>(projectPath(current.id) + "/jobs", {
-      method: "POST",
-      body: JSON.stringify({ revision: current.revision, kind }),
+      return next;
     });
-    await refresh();
-    return job;
+  }
+
+  function upload(file: File) {
+    const id = committed.current!.id;
+    return enqueue(async () => {
+      const current = requireProject(id);
+      const form = new FormData();
+      form.append("file", file);
+      accept(
+        await api<Project>(
+          `${projectPath(current.id)}/sketch?revision=${current.revision}`,
+          { method: "POST", body: form },
+        ),
+      );
+    });
+  }
+
+  function select(id: string) {
+    return enqueue(async () => {
+      accept(await api<Project>(projectPath(id)));
+    });
+  }
+  function create() {
+    return enqueue(async () => {
+      accept(
+        await api<Project>("/projects", {
+          method: "POST",
+          body: JSON.stringify({ name: "Nouveau meuble" }),
+        }),
+      );
+    });
+  }
+  function refresh() {
+    return enqueue(async () => {
+      const current = committed.current;
+      if (!current) return;
+      accept(await api<Project>(projectPath(current.id)));
+    });
+  }
+  function generate(kind: Job["kind"]) {
+    const id = committed.current!.id;
+    return enqueue(async () => {
+      const current = requireProject(id);
+      const job = await api<Job>(projectPath(current.id) + "/jobs", {
+        method: "POST",
+        body: JSON.stringify({ revision: current.revision, kind }),
+      });
+      accept(await api<Project>(projectPath(current.id)));
+      return job;
+    });
   }
   return {
     project,
