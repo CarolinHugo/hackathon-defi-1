@@ -25,6 +25,23 @@ export interface Project {
   crop: { x: number; y: number; width: number; height: number } | null;
   validated_variant_id: string | null;
   updated_at: number;
+  jobs: Job[];
+}
+export interface Job {
+  id: string;
+  project_id: string;
+  kind: "render" | "analysis";
+  status: "queued" | "running" | "succeeded" | "failed";
+  phase: string;
+  error: string | null;
+  settings: Settings;
+  sketch: Asset;
+  output: Asset | null;
+  seed: number;
+  created_at: number;
+  started_at: number | null;
+  finished_at: number | null;
+  result: { description: string; points_a_verifier: string[]; cotes_lisibles: string[] } | null;
 }
 export type ProjectChanges = Partial<Pick<Project, "name" | "settings" | "dimensions" | "stage">>;
 

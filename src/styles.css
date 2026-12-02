@@ -1521,3 +1521,18 @@ input::placeholder {
 .range-field span { display: flex; justify-content: space-between; }
 .range-field input { width: 100%; accent-color: #b85936; margin-top: 8px; }
 @media (max-width: 600px) { .save-status { display: none; } .topbar-actions { gap: 5px; } .breadcrumb select { max-width: 140px; } }
+.generated-photo { width: 100%; height: 100%; object-fit: contain; transition: transform .2s ease; }
+.generated-variants { align-items: flex-start; }
+.generated-variants .variant-list { overflow-x: auto; padding-bottom: 8px; }
+.generated-variants h2 small { font: 12px "DM Sans", sans-serif; color: #788076; }
+.generated-variants .variant-button { flex: 0 0 120px; }
+.generated-variants .variant-image img { width: 100%; height: 100%; object-fit: contain; }
+.job-status { display: flex; align-items: center; gap: 12px; padding: 18px 22px; background: #eaf0e5; border-radius: 9px; font-size: 13px; }
+.job-status small { display: block; font-size: 11px; color: #64705e; margin-top: 4px; }
+.job-error { padding: 16px 20px; font-size: 12px; background: #fae9e3; border-radius: 8px; color: #883b29; }
+.job-error p { margin-top: 6px; }
+.spin { animation: spin 1.5s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.analyse-button { margin-top: 16px; font-size: 12px; }
+.analysis-result { font-size: 12px; line-height: 1.6; margin-top: 18px; padding: 12px; background: #f4f3ef; border-radius: 8px; }
+.analysis-result p { margin-top: 10px; }

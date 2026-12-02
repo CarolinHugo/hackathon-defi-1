@@ -28,7 +28,7 @@ Ouvrir <http://127.0.0.1:5173>. `pnpm build` vérifie les types TypeScript et co
 
 Cette première maquette React permet d’importer un croquis, de comparer les références Atto, de choisir et valider une finition, puis d’exporter la sélection en ZIP. L’écran de fabrication permet de renseigner et télécharger des paramètres en JSON.
 
-Les visuels de référence sont fournis par Anthony, © Anthony, avec son accord pour le hackathon. La génération IA, la CAO et les exports CNC restent à raccorder. Les projets, croquis et cadrages sont enregistrés dans SQLite et dans le dossier local `.local-data/`, exclu de Git. Ils sont conservés après rechargement du navigateur.
+Les visuels de référence sont fournis par Anthony, © Anthony, avec son accord pour le hackathon. La génération locale est raccordée à ComfyUI (DreamShaper 8 + ControlNet Lineart + LCM). L’analyse du croquis utilise Ollama avec `qwen2.5vl:7b`. Les rendus et leur validation sont persistants. L’export ZIP contient les vrais croquis, le rendu validé et les réglages de génération. La CAO et les exports CNC restent à raccorder. Les projets, croquis et cadrages sont enregistrés dans SQLite et dans le dossier local `.local-data/`, exclu de Git. Ils sont conservés après rechargement du navigateur.
 
 ### Serveur local
 

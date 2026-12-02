@@ -5,8 +5,6 @@ import { RenderWorkspace } from "./components/RenderWorkspace";
 import { SketchWorkspace } from "./components/SketchWorkspace";
 import { FabricationWorkspace } from "./components/FabricationWorkspace";
 import { RenameDialog } from "./components/RenameDialog";
-import { finishes } from "./data";
-import type { ViewMode } from "./data";
 import { useProject } from "./lib/useProject";
 import { dimensionParameters, downloadBlob, projectFilename } from "./lib/export";
 
@@ -23,7 +21,7 @@ export default function App() {
   const { project, patch } = data;
   const [renameOpen, setRenameOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [view, setView] = useState<ViewMode>("studio");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -31,6 +29,13 @@ export default function App() {
     const timer = window.setTimeout(() => setNotice(null), 6500);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  const hasActiveJobs = project?.jobs?.some((job) => job.status === "queued" || job.status === "running") ?? false;
+  useEffect(() => {
+    if (!hasActiveJobs) return;
+    const timer = window.setInterval(() => { void data.refresh().catch(() => {}); }, 1000);
+    return () => clearInterval(timer);
+  }, [hasActiveJobs, project?.id]);
 
   async function action(run: () => Promise<unknown>, success?: string) {
     setBusy(true);
@@ -42,7 +47,6 @@ export default function App() {
   if (data.loading || !project) return <main className="connection-screen"><h1>sketch2cnc</h1><p>{data.loading ? "Ouverture de votre atelier local…" : data.failure}</p>
     {!data.loading && <><p>Lancez le serveur avec <code>pnpm api</code>, puis réessayez.</p><button className="button button-primary" onClick={() => void data.retry()}>Réessayer</button></>}</main>;
 
-  const finish = finishes.find((item) => item.id === project.settings.finish)!;
   const sketch = project.sketch ?? { url: "/assets/atto-sketch.jpg", name: "Aucun croquis importé" };
 
   function exportDimensions() {
@@ -62,17 +66,16 @@ export default function App() {
           </select><ChevronRight size={14} /><span className="save-status" role="status">{data.saving ? "Sauvegarde…" : "Enregistré en local"}</span>
         </div>
         <div className="topbar-actions"><button className="icon-button" aria-label="Nouveau projet" disabled={busy || data.saving} onClick={() => void action(data.create)}><Plus size={19} /></button>
-          <button className="button button-outline export-button" onClick={exportDimensions}><Upload size={18} /><span>Exporter les paramètres</span></button></div>
+          <button className="button button-outline export-button" disabled={!project.validated_variant_id || busy || data.saving} onClick={() => { const link = document.createElement("a"); link.href = `/api/projects/${project.id}/export`; link.download = `${projectFilename(project.name)}-selection.zip`; link.click(); }}><Upload size={18} /><span>Exporter la sélection</span></button></div>
       </header>
       <div className="workspace-page"><div className="page-heading"><h1>{project.name}</h1><p>{stageDescriptions[project.stage]}</p></div>
         {project.stage === "sketch" && <SketchWorkspace key={project.original?.id ?? project.id} project={project} busy={busy || data.saving}
           onImport={() => fileInput.current?.click()} onDrop={(file) => void action(() => data.upload(file), "Croquis enregistré en local.")}
           onCrop={(crop) => void action(() => data.perform("/crop", crop), "Cadrage enregistré.")}
           onContinue={() => void patch({ stage: "renders" })} />}
-        {project.stage === "renders" && <RenderWorkspace finish={finish} intention={project.settings.intention} view={view} validated={false}
-          onFinishChange={(id) => void patch({ settings: { ...project.settings, finish: id } })}
-          onIntentionChange={(intention) => void patch({ settings: { ...project.settings, intention } })}
-          onViewChange={setView} onValidate={() => setNotice({ text: "La génération locale sera disponible dans la prochaine étape." })}
+        {project.stage === "renders" && <RenderWorkspace project={project} busy={busy || data.saving} selectedId={selectedId} onSelect={setSelectedId}
+          onSettings={(settings) => void patch({ settings })} onGenerate={(kind) => void action(async () => { const job = await data.generate(kind); if (kind === "render") setSelectedId(job.id); })}
+          onValidate={(job_id) => void action(() => data.perform("/validate", { job_id }), "Rendu validé et conservé dans le projet.")}
           onContinue={() => void patch({ stage: "fabrication" })} onShowSketch={() => void patch({ stage: "sketch" })} />}
         {project.stage === "fabrication" && <FabricationWorkspace dimensions={project.dimensions} onDimensionsChange={(dimensions) => void patch({ dimensions })} onExport={exportDimensions} />}
       </div>

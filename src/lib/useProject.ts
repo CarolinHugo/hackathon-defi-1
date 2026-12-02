@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, projectPath } from "./api";
-import type { Project, ProjectChanges } from "./api";
+import type { Job, Project, ProjectChanges } from "./api";
 
 // Serialize writes so fast edits always use the latest database revision.
 export function useProject(onError: (message: string) => void) {
@@ -97,7 +97,19 @@ export function useProject(onError: (message: string) => void) {
   }
   async function refresh() {
     await queue.current;
-    if (committed.current) accept(await api<Project>(projectPath(committed.current.id)));
+    const current = committed.current;
+    if (!current) return;
+    const next = await api<Project>(projectPath(current.id));
+    if (committed.current?.id === next.id && next.revision >= committed.current.revision) accept(next);
   }
-  return { project, projects, loading, saving, failure, patch, perform, upload, select, create, refresh, retry: load };
+  async function generate(kind: Job["kind"]) {
+    await queue.current;
+    const current = committed.current!;
+    const job = await api<Job>(projectPath(current.id) + "/jobs", {
+      method: "POST", body: JSON.stringify({ revision: current.revision, kind }),
+    });
+    await refresh();
+    return job;
+  }
+  return { project, projects, loading, saving, failure, patch, perform, upload, select, create, refresh, generate, retry: load };
 }

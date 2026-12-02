@@ -48,3 +48,14 @@ class Crop(Input):
     y: int = Field(ge=0)
     width: int = Field(gt=0)
     height: int = Field(gt=0)
+
+
+class JobRequest(Input):
+    revision: int = Field(ge=0)
+    kind: Literal["render", "analysis"] = "render"
+    seed: int | None = Field(default=None, ge=0, le=4294967295)
+
+
+class Validation(Input):
+    revision: int = Field(ge=0)
+    job_id: str

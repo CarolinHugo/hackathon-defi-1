@@ -1,0 +1,65 @@
+import io
+import logging
+import threading
+import time
+
+from PIL import Image
+
+from .comfy import ComfyClient
+from .images import control_image
+from .vision import analyse
+
+logger = logging.getLogger(__name__)
+
+
+class Worker:
+    def __init__(self, store, comfy_url="http://127.0.0.1:8188"):
+        self.store = store
+        self.comfy = ComfyClient(comfy_url)
+        self.stop = threading.Event()
+        self.thread = None
+
+    def recover(self):
+        for job in self.store.all_jobs():
+            if job["status"] == "running":
+                self.store.update_job(job["id"], status="failed", phase="Interrompu", error="Le serveur a été arrêté pendant cette opération. Vous pouvez la relancer.", finished_at=time.time())
+
+    def start(self):
+        self.recover()
+        self.thread = threading.Thread(target=self.loop, daemon=True, name="local-render-worker")
+        self.thread.start()
+
+    def close(self):
+        self.stop.set()
+        if self.thread:
+            self.thread.join(timeout=3)
+
+    def loop(self):
+        while not self.stop.is_set():
+            if not self.run_one():
+                self.stop.wait(0.5)
+
+    def run_one(self):
+        jobs = [j for j in self.store.all_jobs() if j["status"] == "queued"]
+        if not jobs:
+            return False
+        # A single worker prevents competing vision/diffusion allocations on MPS.
+        job = min(jobs, key=lambda j: j["created_at"])
+        progress = lambda **changes: self.store.update_job(job["id"], **changes)
+        progress(status="running", started_at=time.time(), phase="Préparation locale")
+        try:
+            image_path = self.store.asset_path(job["sketch"]["id"])
+            if job["kind"] == "analysis":
+                progress(phase="Analyse du croquis avec Qwen")
+                result = analyse(image_path)
+                progress(status="succeeded", phase="Analyse terminée", result=result, finished_at=time.time())
+            else:
+                with Image.open(image_path) as image:
+                    content = control_image(image)
+                output = self.comfy.generate(content, job["settings"], job["seed"], progress, self.stop)
+                asset = self.store.import_image(output, "rendu-local.png")
+                progress(status="succeeded", phase="Rendu terminé", output=asset, finished_at=time.time())
+        except Exception as error:
+            logger.exception("Local job %s failed", job["id"])
+            progress(status="failed", phase="Échec", error=str(error) if isinstance(error, RuntimeError) else "L’opération locale a échoué. Consultez le journal du serveur.", finished_at=time.time())
+        return True
