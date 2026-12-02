@@ -38,7 +38,11 @@ export function WorkshopChoices({
             disabled={disabled}
             placeholder="Votre choix d’atelier…"
             onChange={(event) =>
-              onChange({ ...value, [key]: event.target.value, example: false })
+              onChange({
+                ...value,
+                [key]: event.target.value,
+                example: value.example ?? false,
+              })
             }
           />
         </label>
@@ -61,7 +65,7 @@ export function WorkshopChoices({
                 cure_hours: event.target.value
                   ? Number(event.target.value)
                   : undefined,
-                example: false,
+                example: value.example ?? false,
               })
             }
           />

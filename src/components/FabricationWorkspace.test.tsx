@@ -103,6 +103,82 @@ function callbacks() {
   };
 }
 
+test("the demo preset fills every workshop input and keeps sample provenance after an edit", () => {
+  const p = project(),
+    actions = callbacks();
+  const { rerender } = render(
+    <FabricationWorkspace project={p} {...actions} />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Charger un exemple d’atelier" }),
+  );
+  const chosen = actions.onSettings.mock.calls[0][0];
+  expect(chosen.assembly_notes).toMatch(/Exemple/);
+  expect(chosen.workshop.example).toBe(true);
+  for (const key of [
+    "fasteners",
+    "fastener_positions",
+    "drilling",
+    "mold",
+    "adhesive",
+    "clamping",
+    "grain",
+  ])
+    expect(chosen.workshop[key].length).toBeGreaterThan(12);
+  expect(chosen.workshop.cure_hours).toBeGreaterThan(0);
+  rerender(
+    <FabricationWorkspace
+      project={{ ...p, production_settings: chosen }}
+      {...actions}
+    />,
+  );
+  fireEvent.change(
+    screen.getByRole("textbox", {
+      name: "Colle et référence de sa fiche technique",
+    }),
+    { target: { value: "Autre colle retenue pour mon échantillon." } },
+  );
+  expect(actions.onSettings.mock.calls.at(-1)![0].workshop.example).toBe(true);
+});
+
+test("demo corner instructions remain drafts until explicitly saved", () => {
+  const p = project(),
+    actions = callbacks();
+  const report = p.production!.metadata!.manufacturing!;
+  report.issues = [
+    {
+      severity: "warning",
+      code: "internal_radius",
+      part_id: "P01",
+      message: "P01 : contrôle des angles.",
+      deviation_mm: 7,
+    },
+  ];
+  render(<FabricationWorkspace project={p} {...actions} />);
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Préremplir les reprises pour la démo",
+    }),
+  );
+  expect(
+    screen.getByRole("textbox", { name: "Reprise manuelle · P01" }),
+  ).toHaveProperty("value", expect.stringContaining("Exemple"));
+  expect(actions.onSettings).not.toHaveBeenCalled();
+  expect(
+    screen.getByRole("button", { name: "Générer le dossier du même meuble" }),
+  ).toHaveProperty("disabled", true);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Enregistrer les reprises prévues" }),
+  );
+  expect(actions.onSettings).toHaveBeenCalledWith(
+    expect.objectContaining({
+      corner_plan: expect.objectContaining({
+        cutting_fingerprint: "b".repeat(64),
+      }),
+    }),
+  );
+});
+
 test.each([false, true])(
   "unsaved corner edits block approval and progression (validated %s)",
   (validated) => {

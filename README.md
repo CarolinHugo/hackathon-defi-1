@@ -69,6 +69,8 @@ Le bilan de version 3 distingue les contrôles géométriques (`ready`) de la pr
 
 ## Version de livraison
 
+Pour une démonstration, **Charger un exemple d’atelier** préremplit le panneau, la fraise, les plis, l’assemblage et tous les champs de la notice avec un jeu cohérent et modifiable. L’origine d’exemple reste indiquée dans la notice, même après une modification partielle. **Préremplir les reprises pour la démo** prépare les instructions par pièce ; il faut encore les enregistrer, régénérer le dossier et le valider explicitement. Les réglages de démonstration ne sont pas des prescriptions de fabrication. Une reprise modifiée mais non enregistrée bloque la validation et la navigation ; elle peut être enregistrée ou annulée.
+
 La version finalisée des trois paliers est identifiée par **`v1.1-rendu`**. Le tag `v1.0-rendu` conserve le premier rendu historique. Le lancement et les données locales suivent les mêmes instructions ; les projets existants ne sont pas remplacés par des exemples.
 
 ## Données et vérification

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { demoCornerInstructions } from "../lib/demo";
 import {
   isCurrentManufacturingReport,
   type CornerPlan,
@@ -55,6 +56,26 @@ export function CornerTreatmentEditor({
         pièce. Pour essayer une autre fraise, modifiez son diamètre puis
         régénérez le dossier.
       </p>
+      <button
+        className="text-button"
+        disabled={disabled}
+        onClick={() => {
+          const next = Object.fromEntries(
+            warnings.map((issue) => [
+              issue.part_id,
+              demoCornerInstructions(issue.part_id),
+            ]),
+          );
+          setInstructions(next);
+          onDirtyChange(
+            warnings.some(
+              (issue) => next[issue.part_id] !== (saved[issue.part_id] ?? ""),
+            ),
+          );
+        }}
+      >
+        Préremplir les reprises pour la démo
+      </button>
       {warnings.map((issue) => (
         <label key={issue.part_id} htmlFor={`corner-${issue.part_id}`}>
           <span id={`corner-label-${issue.part_id}`}>

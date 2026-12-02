@@ -5,6 +5,7 @@ import { isCurrentManufacturingReport } from "../lib/api";
 import { ManufacturingReview } from "./ManufacturingReview";
 import { CornerTreatmentEditor } from "./CornerTreatmentEditor";
 import { WorkshopChoices } from "./WorkshopChoices";
+import { demoProductionSettings } from "../lib/demo";
 const ModelViewer = lazy(() => import("./ModelViewer"));
 const fields = [
   ["stock_width", "Largeur du panneau"],
@@ -198,18 +199,7 @@ export function FabricationWorkspace({
         <button
           className="text-button"
           disabled={busy || cornerDirty}
-          onClick={() =>
-            update({
-              stock_width: 1220,
-              stock_height: 2440,
-              tool_diameter: 6,
-              gap: 15,
-              plies: 3,
-              bending: "laminated",
-              assembly_notes:
-                "Équerres démontables sous la coque ; positionnement et perçage sur gabarit après montage à blanc.",
-            })
-          }
+          onClick={() => update(demoProductionSettings())}
         >
           Charger un exemple d’atelier
         </button>
