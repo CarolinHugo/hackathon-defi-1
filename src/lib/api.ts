@@ -112,6 +112,35 @@ export interface ProductionResult {
   urls: Record<string, string>;
   geometry_id: string;
   batch_id: string;
+  metadata?: { manufacturing?: ManufacturingReport };
+}
+export interface ManufacturingReport {
+  version: number;
+  ready: boolean;
+  parts_count: number;
+  tool_diameter_mm: number;
+  gap_mm: number;
+  parts: {
+    part_id: string;
+    name: string;
+    thickness_mm: number;
+    width_mm: number;
+    height_mm: number;
+    holes: number;
+  }[];
+  sheets: {
+    thickness_mm: number;
+    parts_count: number;
+    utilization_percent: number;
+    min_clearance_mm: number | null;
+  }[];
+  issues: {
+    severity: "blocker" | "warning";
+    code: string;
+    part_id: string;
+    message: string;
+    deviation_mm?: number;
+  }[];
 }
 export interface Project {
   production_settings?: ProductionSettings;

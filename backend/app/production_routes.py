@@ -158,6 +158,12 @@ def register_production_routes(app, store, present):
                 raise HTTPException(
                     422, "Régénérez le dossier avec les contrôles actuels."
                 )
+            report = result.get("metadata", {}).get("manufacturing")
+            if not report or report.get("version") != 2 or not report.get("ready"):
+                raise HTTPException(
+                    422,
+                    "Régénérez le dossier et corrigez les points bloquants de découpe avant validation.",
+                )
             from .source_geometry import (
                 SourceGeometry,
                 build_source_model,
@@ -207,6 +213,13 @@ def register_production_routes(app, store, present):
                 raise HTTPException(
                     422,
                     "Régénérez le dossier pour contrôler le développé de chaque pli.",
+                )
+            report = result.get("metadata", {}).get("manufacturing")
+            if report is not None and (
+                report.get("version") != 2 or not report.get("ready")
+            ):
+                raise HTTPException(
+                    422, "Régénérez le dossier avec les contrôles de découpe actuels."
                 )
             if not result["validated"]:
                 raise HTTPException(
