@@ -1,6 +1,8 @@
 """Explicit preparation choices; these do not certify physical fabrication."""
 
 import csv
+import hashlib
+import json
 from pathlib import Path
 from typing import Annotated, Literal
 from xml.sax.saxutils import escape
@@ -45,6 +47,7 @@ class CornerOperation(Input):
 
 class CornerPlan(Input):
     geometry_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    cutting_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     tool_diameter_mm: float = Field(gt=0, le=100)
     operations: dict[
         Annotated[str, StringConstraints(pattern=r"^P[0-9]{2}$")], CornerOperation
@@ -58,12 +61,27 @@ def prepare_report(report, parameters, fingerprint):
     missing = [
         {"key": key, "label": label}
         for key, label in WORKSHOP_FIELDS.items()
-        if (values[key] is None if key == "cure_hours" else len(values[key]) < 12)
+        if (values[key] is None if key == "cure_hours" else not values[key])
     ]
     plan = parameters.corner_plan
+    cutting_fingerprint = hashlib.sha256(
+        json.dumps(
+            {
+                "geometry": fingerprint,
+                "stock_width": parameters.stock_width,
+                "stock_height": parameters.stock_height,
+                "tool_diameter": parameters.tool_diameter,
+                "gap": parameters.gap,
+                "plies": parameters.plies,
+                "bending": parameters.bending,
+            },
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()
     matches = bool(
         plan
         and plan.geometry_fingerprint == fingerprint
+        and plan.cutting_fingerprint == cutting_fingerprint
         and plan.tool_diameter_mm == parameters.tool_diameter
     )
     unresolved, operations = [], []
@@ -85,6 +103,7 @@ def prepare_report(report, parameters, fingerprint):
     report.update(
         version=REPORT_VERSION,
         geometry_fingerprint=fingerprint,
+        cutting_fingerprint=cutting_fingerprint,
         approval_ready=report["ready"] and not missing and not unresolved,
         preparation={
             "missing_workshop_fields": missing,
@@ -96,6 +115,14 @@ def prepare_report(report, parameters, fingerprint):
         },
     )
     return report
+
+
+def current_report(report):
+    return bool(
+        report
+        and report.get("version") == REPORT_VERSION
+        and report.get("cutting_fingerprint")
+    )
 
 
 def guide_sections(data, parameters, report):

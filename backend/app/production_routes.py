@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from fastapi.responses import FileResponse, Response
 
 from .production import ProductionParameters, generate_production
-from .workshop_plan import REPORT_VERSION
+from .workshop_plan import current_report
 from .schemas import Input, Validation
 from pydantic import Field
 
@@ -160,11 +160,7 @@ def register_production_routes(app, store, present):
                     422, "Régénérez le dossier avec les contrôles actuels."
                 )
             report = result.get("metadata", {}).get("manufacturing")
-            if (
-                not report
-                or report.get("version") != REPORT_VERSION
-                or not report.get("ready")
-            ):
+            if not report or not current_report(report) or not report.get("ready"):
                 raise HTTPException(
                     422,
                     "Régénérez le dossier et corrigez les points bloquants de découpe avant validation.",
@@ -226,7 +222,7 @@ def register_production_routes(app, store, present):
                 )
             report = result.get("metadata", {}).get("manufacturing")
             if report is not None and (
-                report.get("version") != REPORT_VERSION
+                not current_report(report)
                 or not report.get("ready")
                 or not report.get("approval_ready")
             ):

@@ -31,6 +31,7 @@ def reviewed_parameters(report, base=None):
         workshop=workshop(),
         corner_plan={
             "geometry_fingerprint": report["geometry_fingerprint"],
+            "cutting_fingerprint": report["cutting_fingerprint"],
             "tool_diameter_mm": report["tool_diameter_mm"],
             "operations": {
                 issue["part_id"]: {
@@ -167,6 +168,33 @@ def test_long_workshop_notes_are_paginated_in_the_assembly_pdf(tmp_path):
         "grain",
     ]:
         assert "Fin " + field in text
+
+
+def test_changed_ply_count_requires_reviewing_the_new_developed_parts(tmp_path):
+    write_geometry(spec(), tmp_path / "g")
+    first = generate_production(
+        tmp_path / "g/mesh.json", parameters(), tmp_path / "first"
+    )
+    value = reviewed_parameters(first["metadata"]["manufacturing"]).model_dump()
+    value["plies"] = 2
+    result = generate_production(
+        tmp_path / "g/mesh.json",
+        ProductionParameters.model_validate(value),
+        tmp_path / "next",
+    )
+    assert not result["metadata"]["manufacturing"]["approval_ready"]
+
+
+def test_legacy_corner_plan_can_be_regenerated_but_requires_new_review(tmp_path):
+    write_geometry(spec(), tmp_path / "g")
+    first = generate_production(
+        tmp_path / "g/mesh.json", parameters(), tmp_path / "first"
+    )
+    value = reviewed_parameters(first["metadata"]["manufacturing"]).model_dump()
+    del value["corner_plan"]["cutting_fingerprint"]
+    chosen = ProductionParameters.model_validate(value)
+    result = generate_production(tmp_path / "g/mesh.json", chosen, tmp_path / "next")
+    assert not result["metadata"]["manufacturing"]["approval_ready"]
 
 
 def test_api_confirmation_and_package_cannot_bypass_unresolved_preparation(tmp_path):

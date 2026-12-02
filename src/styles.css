@@ -2458,6 +2458,47 @@ input::placeholder {
   gap: 10px;
   margin-top: 18px;
 }
+.workshop-choices {
+  margin: 20px 0;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.workshop-choices summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.workshop-choices label,
+.corner-treatments label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 16px 0;
+  font-size: 13px;
+}
+.workshop-choices textarea {
+  min-height: 84px;
+}
+.corner-treatments {
+  min-width: 0;
+  padding: 22px;
+}
+.corner-treatments > p,
+.preparation-status p {
+  font-size: 13px;
+  line-height: 1.65;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.corner-treatments small {
+  color: var(--muted);
+  line-height: 1.6;
+}
+.preparation-status {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
 .vector-downloads a {
   font-size: 12px;
   color: #80513b;

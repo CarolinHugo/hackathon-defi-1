@@ -17,6 +17,8 @@ function project(): Project {
     "cut-list.csv",
     "manufacturing-report.json",
     "assembly-guide.html",
+    "assembly-guide.pdf",
+    "machining-operations.csv",
   ];
   return {
     id: "chair",
@@ -50,8 +52,19 @@ function project(): Project {
       urls: Object.fromEntries(files.map((f) => [f, "/files/" + f])),
       metadata: {
         manufacturing: {
-          version: 2,
+          version: 3,
           ready: true,
+          approval_ready: true,
+          geometry_fingerprint: "a".repeat(64),
+          cutting_fingerprint: "b".repeat(64),
+          preparation: {
+            missing_workshop_fields: [],
+            unresolved_part_ids: [],
+            corner_operations: [],
+            corner_plan_matches: false,
+            workshop: {},
+            status: "documented",
+          },
           parts_count: 1,
           tool_diameter_mm: 6,
           gap_mm: 15,
@@ -109,6 +122,104 @@ test("fabrication exposes the inventory and the PDF, SVG and DXF downloads", () 
   ).toBe("/files/cutting-3mm.svg");
 });
 
+test("an unresolved preparation remains blocked after the general review checkbox", () => {
+  const p = project();
+  const report = p.production!.metadata!.manufacturing!;
+  report.approval_ready = false;
+  report.preparation.missing_workshop_fields = [
+    { key: "adhesive", label: "Colle et référence de sa fiche technique" },
+  ];
+  report.preparation.unresolved_part_ids = ["P01"];
+  report.issues = [
+    {
+      severity: "warning",
+      code: "internal_radius",
+      part_id: "P01",
+      message: "P01 : écart 7 mm.",
+      deviation_mm: 7,
+    },
+  ];
+  render(<FabricationWorkspace project={p} {...callbacks()} />);
+  expect(screen.getByText("Préparation atelier à compléter")).toBeTruthy();
+  expect(screen.getByText(/À renseigner : Colle/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(
+    screen.getByRole("button", { name: "Valider le dossier" }),
+  ).toHaveProperty("disabled", true);
+});
+
+test("corner operations are drafted locally and saved together with source and cutter binding", () => {
+  const p = project(),
+    actions = callbacks();
+  const report = p.production!.metadata!.manufacturing!;
+  report.approval_ready = false;
+  report.issues = [
+    {
+      severity: "warning",
+      code: "internal_radius",
+      part_id: "P01",
+      message: "P01 : écart 7 mm.",
+      deviation_mm: 7,
+    },
+  ];
+  report.preparation.unresolved_part_ids = ["P01"];
+  render(<FabricationWorkspace project={p} {...actions} />);
+  fireEvent.change(
+    screen.getByRole("textbox", { name: "Reprise manuelle · P01" }),
+    {
+      target: {
+        value:
+          "Reprise au ciseau sur gabarit puis contrôle du contour nominal.",
+      },
+    },
+  );
+  expect(actions.onSettings).not.toHaveBeenCalled();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Enregistrer les reprises prévues" }),
+  );
+  expect(actions.onSettings).toHaveBeenCalledWith(
+    expect.objectContaining({
+      corner_plan: {
+        geometry_fingerprint: "a".repeat(64),
+        cutting_fingerprint: "b".repeat(64),
+        tool_diameter_mm: 6,
+        operations: {
+          P01: {
+            method: "manual_finish",
+            instructions:
+              "Reprise au ciseau sur gabarit puis contrôle du contour nominal.",
+          },
+        },
+      },
+    }),
+  );
+});
+
+test("workshop choices remain editable and the assembly PDF is downloadable", () => {
+  const actions = callbacks();
+  render(<FabricationWorkspace project={project()} {...actions} />);
+  const input = screen.getByRole("textbox", {
+    name: "Colle et référence de sa fiche technique",
+  });
+  expect(input).toHaveProperty("value", "");
+  fireEvent.change(input, {
+    target: { value: "Colle choisie selon la fiche fabricant." },
+  });
+  expect(actions.onSettings).toHaveBeenCalledWith(
+    expect.objectContaining({
+      workshop: expect.objectContaining({
+        adhesive: "Colle choisie selon la fiche fabricant.",
+        example: false,
+      }),
+    }),
+  );
+  expect(
+    screen
+      .getByRole("link", { name: "Notice de montage PDF" })
+      .getAttribute("href"),
+  ).toBe("/files/assembly-guide.pdf");
+});
+
 test("human approval cannot bypass a blocked cutter access report", () => {
   const p = project();
   p.production!.metadata!.manufacturing!.ready = false;
@@ -160,48 +271,53 @@ test("an obsolete report cannot authorize the dossier with current checks", () =
   ).toHaveProperty("disabled", true);
 });
 
-test("the summary sends an approved obsolete report back to fabrication", () => {
-  const p = project();
-  p.settings = {
-    finish: "natural",
-    camera: "sketch",
-    intention: "",
-    scene: "Pièce claire",
-  };
-  p.jobs[1].settings = p.settings;
-  p.jobs[1].output = {
-    id: "scene",
-    url: "/scene.png",
-    name: "Situation",
-    width: 10,
-    height: 10,
-  };
-  p.clean_validation = {
-    asset: p.jobs[1].output,
-    job_id: "clean",
-    signature: "clean",
-  };
-  p.production!.validated = true;
-  p.production!.metadata!.manufacturing!.version = 1;
-  const onStage = vi.fn();
-  render(
-    <SummaryWorkspace
-      project={p}
-      busy={false}
-      onStage={onStage}
-      onPackage={vi.fn()}
-    />,
-  );
-  expect(
-    screen.getByRole("button", {
-      name: "Télécharger le package de production",
-    }),
-  ).toHaveProperty("disabled", true);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Mettre à jour le dossier CNC" }),
-  );
-  expect(onStage).toHaveBeenCalledWith("fabrication");
-});
+test.each(["obsolete", "incomplete"])(
+  "the summary sends an approved %s report back to fabrication",
+  (condition) => {
+    const p = project();
+    p.settings = {
+      finish: "natural",
+      camera: "sketch",
+      intention: "",
+      scene: "Pièce claire",
+    };
+    p.jobs[1].settings = p.settings;
+    p.jobs[1].output = {
+      id: "scene",
+      url: "/scene.png",
+      name: "Situation",
+      width: 10,
+      height: 10,
+    };
+    p.clean_validation = {
+      asset: p.jobs[1].output,
+      job_id: "clean",
+      signature: "clean",
+    };
+    p.production!.validated = true;
+    if (condition === "obsolete")
+      p.production!.metadata!.manufacturing!.version = 2;
+    else p.production!.metadata!.manufacturing!.approval_ready = false;
+    const onStage = vi.fn();
+    render(
+      <SummaryWorkspace
+        project={p}
+        busy={false}
+        onStage={onStage}
+        onPackage={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", {
+        name: "Télécharger le package de production",
+      }),
+    ).toHaveProperty("disabled", true);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Mettre à jour le dossier CNC" }),
+    );
+    expect(onStage).toHaveBeenCalledWith("fabrication");
+  },
+);
 
 test("a regenerated dossier cannot inherit the prior review checkbox", () => {
   const p = project(),

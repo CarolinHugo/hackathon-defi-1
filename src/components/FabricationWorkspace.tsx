@@ -1,7 +1,10 @@
 import { lazy, Suspense, useState } from "react";
 import { ArrowRight, Check, Download, Ruler } from "lucide-react";
 import type { Project, ProductionSettings } from "../lib/api";
+import { isCurrentManufacturingReport } from "../lib/api";
 import { ManufacturingReview } from "./ManufacturingReview";
+import { CornerTreatmentEditor } from "./CornerTreatmentEditor";
+import { WorkshopChoices } from "./WorkshopChoices";
 const ModelViewer = lazy(() => import("./ModelViewer"));
 const fields = [
   ["stock_width", "Largeur du panneau"],
@@ -37,8 +40,9 @@ export function FabricationWorkspace({
   const result = project.production;
   const checked = Boolean(result && checkedProduction === result.id);
   const reportReady =
-    result?.metadata?.manufacturing?.version === 2 &&
-    result.metadata.manufacturing.ready;
+    isCurrentManufacturingReport(result?.metadata?.manufacturing) &&
+    result.metadata.manufacturing.ready &&
+    result.metadata.manufacturing.approval_ready;
   const batch = project.jobs.find(
     (j) => j.id === project.validated_variant_id && j.kind === "views",
   );
@@ -119,6 +123,14 @@ export function FabricationWorkspace({
         {result && (
           <>
             <ManufacturingReview production={result} />
+            {result.metadata?.manufacturing && (
+              <CornerTreatmentEditor
+                key={result.id}
+                report={result.metadata.manufacturing}
+                disabled={busy || saving}
+                onSave={(corner_plan) => update({ corner_plan })}
+              />
+            )}
             <section className="cutting-preview">
               <h2>Pièces de votre meuble</h2>
               {result.files
@@ -246,6 +258,11 @@ export function FabricationWorkspace({
           perçages dont la position n’est pas définie ne sont pas ajoutés. Le
           STEP conserve les facettes du modèle.
         </p>
+        <WorkshopChoices
+          value={settings.workshop ?? {}}
+          disabled={busy}
+          onChange={(workshop) => update({ workshop })}
+        />
         <button
           className="button button-primary w-full"
           disabled={!ready || busy || saving}

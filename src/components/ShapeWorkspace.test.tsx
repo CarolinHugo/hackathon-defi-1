@@ -111,24 +111,50 @@ function fittingCallbacks() {
   };
 }
 
-test.each([false, true])("zero-change fit feedback follows readiness (%s)", async (ready) => {
-  render(
-    <ShapeWorkspace
-      project={fittingProject()}
-      busy={false}
-      saving={false}
-      onFit={vi.fn().mockResolvedValue({ ...fitResponse, ready, changes: [], reason: ready ? "Appuis conformes." : "Corrigez les tracés manuellement." })}
-      {...fittingCallbacks()}
-    />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Proposer un ajustement des appuis" }));
-  await screen.findByText(ready ? "Appuis conformes." : "Corrigez les tracés manuellement.");
-  expect(screen.queryByText("Aucun ajustement nécessaire.") !== null).toBe(ready);
-  if (!ready) {
-    expect(screen.getByText("Aucun ajustement automatique proposé. Corrigez les tracés manuellement.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Utiliser ces appuis et voir le modèle" })).toBeNull();
-  }
-});
+test.each([false, true])(
+  "zero-change fit feedback follows readiness (%s)",
+  async (ready) => {
+    render(
+      <ShapeWorkspace
+        project={fittingProject()}
+        busy={false}
+        saving={false}
+        onFit={vi
+          .fn()
+          .mockResolvedValue({
+            ...fitResponse,
+            ready,
+            changes: [],
+            reason: ready
+              ? "Appuis conformes."
+              : "Corrigez les tracés manuellement.",
+          })}
+        {...fittingCallbacks()}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Proposer un ajustement des appuis" }),
+    );
+    await screen.findByText(
+      ready ? "Appuis conformes." : "Corrigez les tracés manuellement.",
+    );
+    expect(screen.queryByText("Aucun ajustement nécessaire.") !== null).toBe(
+      ready,
+    );
+    if (!ready) {
+      expect(
+        screen.getByText(
+          "Aucun ajustement automatique proposé. Corrigez les tracés manuellement.",
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("button", {
+          name: "Utiliser ces appuis et voir le modèle",
+        }),
+      ).toBeNull();
+    }
+  },
+);
 
 test("a fitting proposal preserves the draft until the designer explicitly adopts it", async () => {
   const callbacks = fittingCallbacks();
