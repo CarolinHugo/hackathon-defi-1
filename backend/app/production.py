@@ -12,7 +12,6 @@ import trimesh
 from pydantic import Field, model_validator
 from shapely import affinity
 from shapely.geometry import Polygon
-from shapely.ops import unary_union
 
 from .schemas import Input
 
@@ -143,71 +142,6 @@ def vectors(placed, p, directory):
         doc.saveas(directory / f"cutting-{label}.dxf")
 
 
-def technical_plan(data, p):
-    dims = data["spec"]["dimensions"]
-    parts = data["parts"]
-    lines = [
-        '<svg xmlns="http://www.w3.org/2000/svg" width="297mm" height="420mm" viewBox="0 0 297 420"><rect width="297" height="420" fill="white"/><g font-family="sans-serif" fill="#27342d"><text x="16" y="18" font-size="7">Plan de contrôle du meuble retenu</text><text x="16" y="26" font-size="3.3">Projection des maillages · mm · contours nominaux sans compensation outil</text>'
-    ]
-    for name, axes, offset in [
-        ("Face", (0, 2), (18, 44)),
-        ("Profil", (1, 2), (164, 44)),
-        ("Dessus", (0, 1), (18, 235)),
-    ]:
-        polygons = []
-        for part in parts:
-            vertices = np.asarray(part["vertices"])[:, axes]
-            for face in part["faces"]:
-                triangle = Polygon(vertices[face])
-                if triangle.area > 1e-5:
-                    polygons.append(triangle)
-        silhouette = unary_union(polygons)
-        a, b, c, d = silhouette.bounds
-        scale = min(115 / max(c - a, 1), 155 / max(d - b, 1))
-        x, y = offset
-        lines.append(
-            f'<text x="{x}" y="{y - 6}" font-size="4">{name} · {c - a:.1f} × {d - b:.1f} mm</text>'
-        )
-        shapes = (
-            [silhouette]
-            if silhouette.geom_type == "Polygon"
-            else list(silhouette.geoms)
-        )
-        for shape in shapes:
-            path = []
-            for ring in [shape.exterior, *shape.interiors]:
-                path.append(
-                    "M"
-                    + " L".join(
-                        f"{x + (u - a) * scale:.4f},{y + (d - v) * scale:.4f}"
-                        for u, v in ring.coords
-                    )
-                    + " Z"
-                )
-            lines.append(
-                f'<path d="{" ".join(path)}" fill="#efe4d2" fill-rule="evenodd" stroke="#4b584e" stroke-width=".35"/>'
-            )
-    rows = [
-        f"Coque : {dims['shell_thickness']:g} mm en {p.plies} plis",
-        f"Épaisseur par pli : {dims['shell_thickness'] / p.plies:g} mm",
-        f"Flancs : {dims['frame_thickness']:g} mm · 2 pièces",
-        f"Fraise Ø {p.tool_diameter:g} mm",
-        f"Panneaux {p.stock_width:g} × {p.stock_height:g} mm",
-        f"Hauteur assise demandée : {dims['seat_height']:g} mm",
-        "Coque développée suivant sa fibre neutre.",
-        "Cintrage sur moule correspondant au profil.",
-        "Contrôler rayons et sens du fil avec l’atelier.",
-        "Assemblage détaillé dans assembly-guide.html.",
-        "Aucun perçage non positionné n’est inventé.",
-    ]
-    for i, line in enumerate(rows):
-        lines.append(
-            f'<text x="158" y="{240 + i * 7}" font-size="3.2">{escape(line)}</text>'
-        )
-    lines.append("</g></svg>")
-    return "\n".join(lines)
-
-
 def generate_production(
     mesh_path: Path,
     parameters: ProductionParameters,
@@ -323,7 +257,9 @@ def generate_production(
     (directory / "parameters.json").write_text(
         json.dumps(metadata, ensure_ascii=False, indent=2)
     )
-    (directory / "technical-plan.svg").write_text(technical_plan(data, parameters))
+    from .production_plans import write_plans
+
+    write_plans(data, parameters, placed, report, directory)
     guide = f"""<!doctype html><html lang="fr"><meta charset="utf-8"><title>Guide d’assemblage</title><style>body{{font:16px system-ui;max-width:850px;margin:50px auto;line-height:1.6;padding:20px}}h1{{font-size:30px}}pre{{white-space:pre-wrap}}</style><h1>Du tracé au montage</h1><p>Modèle lié au croquis {escape(data["source_asset_id"])}. Empreinte : {data["fingerprint"]}.</p><ol><li>Contrôler le modèle STEP/GLB et le plan coté, le matériau, le fil du bois et les rayons de la fraise. Faire une simulation FAO et un essai à échelle réduite.</li><li>Découper {parameters.plies} plis repérés de coque, développés chacun à leur rayon, de {d["shell_thickness"] / parameters.plies:g} mm et les deux flancs de {d["frame_thickness"]:g} mm. Les ouvertures sont incluses dans le calque CUT. Aucune compensation outil n’est appliquée.</li><li>Préparer le moule de cintrage d’après le profil Y/Z fourni dans parameters.json. Vérifier la capacité de cintrage des plis, le rayon minimal et la colle avec l’atelier. Lameller-coller la coque jusqu’à {d["shell_thickness"]:g} mm selon le procédé retenu ; calibrer le retour élastique sur un essai.</li><li>Mettre la coque et les flancs en position à l’aide du modèle 3D. Vérifier les contacts, l’assise, l’équerrage, puis préparer les fixations selon votre choix ci-dessous. Les emplacements de perçage restent à définir en atelier.</li><li>Monter à blanc, vérifier les appuis et les jeux, finir le bois et contrôler la stabilité ainsi que la résistance avant usage.</li></ol><h2>Assemblage choisi</h2><pre>{escape(parameters.assembly_notes)}</pre><p>Le STEP contient les mêmes volumes facettés que les rendus. Les contours sont nominaux, sans parcours machine.</p></html>"""
     (directory / "assembly-guide.html").write_text(guide)
     return {
