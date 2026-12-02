@@ -2281,3 +2281,101 @@ input::placeholder {
     break-inside: avoid;
   }
 }
+
+.trace-preview {
+  margin: 0;
+  padding: 16px;
+}
+.trace-preview .trace-image {
+  margin: auto;
+}
+.trace-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.trace-preview figcaption {
+  font-size: 11px;
+  color: #687065;
+  padding: 12px 0 0;
+}
+.manual-traces {
+  border-top: 1px solid #e4e6df;
+}
+.manual-traces > summary {
+  cursor: pointer;
+  padding: 15px 18px;
+  font-size: 12px;
+  color: #80513b;
+}
+.fitting-controls {
+  border-top: 1px solid #e4e6df;
+  margin-top: 22px;
+  padding-top: 20px;
+}
+.fit-result {
+  margin-top: 18px;
+  padding: 14px;
+  background: #f4f0e9;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.geometry-quality {
+  margin: 18px 0;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.quality-heading {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: #52644f;
+}
+.quality-heading h3 {
+  font-size: 13px;
+  margin: 0;
+  line-height: 1.5;
+}
+.geometry-quality table {
+  width: 100%;
+  margin: 12px 0;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.geometry-quality caption {
+  text-align: left;
+  padding-bottom: 7px;
+  color: #737b70;
+}
+.geometry-quality th,
+.geometry-quality td {
+  text-align: left;
+  padding: 7px 3px;
+  border-bottom: 1px solid #e0dfd6;
+  font-weight: 400;
+}
+.geometry-quality thead th {
+  font-weight: 600;
+}
+.quality-contacts {
+  padding: 0;
+  list-style: none;
+}
+.quality-contacts li {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 8px 0;
+}
+.quality-failed {
+  color: #a3462a;
+}
+.geometry-quality > a {
+  font-size: 11px;
+  text-decoration: underline;
+  color: #80513b;
+}
+.geometry-quality .body-note {
+  font-size: 11px;
+}

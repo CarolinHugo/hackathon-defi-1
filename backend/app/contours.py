@@ -4,6 +4,7 @@ import heapq
 
 import cv2
 import numpy as np
+from PIL import Image, ImageOps
 from shapely.geometry import Polygon, LineString
 from skimage.morphology import skeletonize
 
@@ -18,20 +19,6 @@ def _polygon(contour):
     if polygon.geom_type != "Polygon":
         polygon = max(polygon.geoms, key=lambda p: p.area)
     return polygon
-
-
-def _quad(polygon, seat=False):
-    corners = cv2.boxPoints(
-        cv2.minAreaRect(np.asarray(polygon.exterior.coords[:-1], dtype=np.float32))
-    )
-    by_y = sorted(corners.tolist(), key=lambda p: p[1])
-    top = sorted(by_y[:2])
-    bottom = sorted(by_y[2:])
-    return (
-        [bottom[0], bottom[1], top[1], top[0]]
-        if seat
-        else [top[0], top[1], bottom[1], bottom[0]]
-    )
 
 
 def _path(skeleton, start, end):
@@ -71,7 +58,65 @@ def _path(skeleton, start, end):
     return result
 
 
-def grounded_traces(image):
+def _outline_quad(polygon, seam):
+    """Circumscribe a drawn surface using its shared seam and side tangents."""
+    hull = np.asarray(polygon.convex_hull.exterior.coords[:-1])
+    left, right = np.asarray(seam[0]), np.asarray(seam[-1])
+    axis = right - left
+    axis /= np.linalg.norm(axis)
+    normal = np.array([-axis[1], axis[0]])
+    if np.dot(hull.mean(axis=0) - (left + right) / 2, normal) < 0:
+        normal = -normal
+    front = []
+    for base in (left, right):
+        index = int(np.argmin(np.linalg.norm(hull - base, axis=1)))
+        neighbors = [hull[(index - 1) % len(hull)], hull[(index + 1) % len(hull)]]
+        neighbor = max(neighbors, key=lambda p: np.dot(p - base, normal))
+        direction = neighbor - base
+        denominator = direction @ normal
+        if denominator < 1e-8:
+            raise ValueError("Les côtés du plan d’assise sont indéterminés.")
+        front.append(
+            base + direction * ((np.max(hull @ normal) - base @ normal) / denominator)
+        )
+    return [front[0], front[1], right, left]
+
+
+def _back_quad(polygon, seam):
+    """Use the whole back's side direction, not a rounded junction's tangent."""
+    hull = np.asarray(polygon.convex_hull.exterior.coords[:-1])
+    left, right = np.asarray(seam[0]), np.asarray(seam[-1])
+    axis = right - left
+    axis /= np.linalg.norm(axis)
+    normal = np.array([-axis[1], axis[0]])
+    if (hull.mean(axis=0) - (left + right) / 2) @ normal < 0:
+        normal = -normal
+    corners = cv2.boxPoints(cv2.minAreaRect(hull.astype(np.float32)))
+    edges = np.roll(corners, -1, axis=0) - corners
+    direction = max(
+        edges, key=lambda edge: abs(edge @ normal) / np.linalg.norm(edge)
+    ).astype(float)
+    direction /= np.linalg.norm(direction)
+    if direction @ normal < 0:
+        direction = -direction
+    across = np.array([direction[1], -direction[0]])
+    if across @ axis < 0:
+        across = -across
+    near, far = [], []
+    # Supporting lines contain the complete drawn outline. Their intersections
+    # with the shared seam keep the seat/back join at the same source line.
+    for boundary in ((hull @ across).min(), (hull @ across).max()):
+        base = np.linalg.solve(np.array([across, normal]), [boundary, left @ normal])
+        near.append(base)
+        far.append(
+            base
+            + direction
+            * (((hull @ normal).max() - base @ normal) / (direction @ normal))
+        )
+    return [far[0], far[1], near[1], near[0]]
+
+
+def _detect(image):
     result = {
         "supported": False,
         "reason": "Les contours ne sont pas assez lisibles. Ajustez le croquis ou tracez les repères manuellement.",
@@ -140,13 +185,15 @@ def grounded_traces(image):
             and x + w >= rear_center - 10
             and areas[i] > 40
         ]
-        if not connectors:
-            return result
-        connector = max(connectors, key=lambda i: areas[i])
+        # Reduced images can join the rail interior to one leg. Keep that actual
+        # connected region rather than requiring three separate white contours.
+        selected = [front, rear]
+        if connectors:
+            selected.append(max(connectors, key=lambda i: areas[i]))
         frame_mask = np.zeros_like(mask)
         cv2.drawContours(
             frame_mask,
-            [contours[i] for i in (front, connector, rear)],
+            [contours[i] for i in selected],
             -1,
             255,
             cv2.FILLED,
@@ -166,22 +213,30 @@ def grounded_traces(image):
             p for p in path[-2::-1] if p[1] <= highest + (path[-1, 1] - highest) * 0.2
         )
         frame_quad = [first, last, path[-1], path[0]]
-        # Detect enclosed opening contours nested inside the shell face.
+        # A hole is a white cavity inside a closed ink loop within the face.
+        # Count each cavity before selecting one: a smaller loop must not be
+        # discarded because its inner contour is below a large-area cutoff.
         descendants = []
         for i in range(len(contours)):
             parent, depth = int(hierarchy[i, 3]), 0
             while parent >= 0 and parent != face_id:
                 parent = int(hierarchy[parent, 3])
                 depth += 1
-            if parent == face_id and areas[i] > face.area * 0.025:
+            if (
+                parent == face_id
+                and depth % 2 == 1
+                and areas[i] >= max(9, face.area * 0.001)
+            ):
                 descendants.append((i, depth))
         hole = None
         if descendants:
-            deepest = max(depth for _, depth in descendants)
-            hole_id = max(
-                (i for i, depth in descendants if depth == deepest),
-                key=lambda i: areas[i],
-            )
+            if len(descendants) > 1:
+                return {
+                    **result,
+                    "issue": "multiple_openings",
+                    "reason": "Plusieurs ouvertures sont visibles. La reconstruction actuelle accepte une seule ouverture dans le dossier.",
+                }
+            hole_id = descendants[0][0]
             candidate = _polygon(contours[hole_id])
             if face.contains(candidate):
                 hole = candidate
@@ -244,6 +299,14 @@ def grounded_traces(image):
             or min(back.area, seat.area) < face.area * 0.06
         ):
             return result
+        # A second pen stroke can create a tiny inward loop at the seat lip.
+        # Only regularize that stroke-sized defect, not genuine concave seats.
+        if (
+            seat.convex_hull.area - seat.area <= seat.area * 0.06
+            and seat.exterior.hausdorff_distance(seat.convex_hull.exterior)
+            <= object_height * 0.02
+        ):
+            seat = seat.convex_hull
         if hole and not back.contains(hole):
             result["warnings"].append(
                 "Vérifiez la limite entre assise et dossier autour de l’ouverture."
@@ -254,32 +317,45 @@ def grounded_traces(image):
         if junction.geom_type != "LineString":
             return result
         junction_ends = sorted(list(junction.coords), key=lambda point: point[0])
-        back_quad = _quad(back)[:2] + [junction_ends[-1], junction_ends[0]]
-        seat_quad = _quad(seat, seat=True)[:2] + [junction_ends[-1], junction_ends[0]]
+        back_quad = _back_quad(back, junction_ends)
+        seat_quad = _outline_quad(seat, junction_ends)
+        profile_points = np.asarray(face.convex_hull.exterior.coords[:-1])
         front_point = max(
-            (p for p in points if p[1] >= points[:, 1].max() - 3), key=lambda p: p[0]
+            (p for p in profile_points if p[1] >= profile_points[:, 1].max() - 3),
+            key=lambda p: p[0],
         )
         top_point = max(
-            (p for p in points if p[1] <= points[:, 1].min() + 10), key=lambda p: p[0]
+            (p for p in profile_points if p[1] <= profile_points[:, 1].min() + 10),
+            key=lambda p: p[0],
         )
-        start = int(np.argmin(np.linalg.norm(points - front_point, axis=1)))
-        end = int(np.argmin(np.linalg.norm(points - top_point, axis=1)))
+        start = int(np.argmin(np.linalg.norm(profile_points - front_point, axis=1)))
+        end = int(np.argmin(np.linalg.norm(profile_points - top_point, axis=1)))
         paths = []
         for step in (1, -1):
             indices, index = [start], start
-            while index != end and len(indices) <= len(points):
-                index = (index + step) % len(points)
+            while index != end and len(indices) <= len(profile_points):
+                index = (index + step) % len(profile_points)
                 indices.append(index)
-            curve = points[indices]
+            curve = profile_points[indices]
             paths.append(curve)
         profile = min(
             paths, key=lambda p: np.linalg.norm(np.diff(p, axis=0), axis=1).sum()
         )
+        profile_line = LineString(profile)
+        deviation = max(
+            profile_line.interpolate(fraction, normalized=True).distance(face.boundary)
+            for fraction in np.linspace(0, 1, 80)
+        )
+        if deviation > object_height * 0.02:
+            return {
+                **result,
+                "reason": "La courbure visible demande un tracé manuel pour conserver sa forme.",
+            }
 
         def outline(polygon):
-            return list(
-                polygon.simplify(1.1, preserve_topology=True).exterior.coords[:-1]
-            )
+            # Keep both exact seam endpoints: dropping one collapses the join
+            # after perspective rectification, even when the 2D error is tiny.
+            return list(polygon.exterior.coords[:-1])
 
         pixel_traces = {
             "back_quad": back_quad,
@@ -304,4 +380,84 @@ def grounded_traces(image):
         )
     except (ValueError, StopIteration, IndexError, cv2.error):
         return result
+    return result
+
+
+def grounded_traces(image):
+    """Detect in object coordinates and return points on the unmodified source."""
+    original = image.convert("RGB")
+    gray = np.asarray(original.convert("L"))
+    count, _, stats, _ = cv2.connectedComponentsWithStats(np.uint8(gray < 115), 8)
+    empty = {
+        "supported": False,
+        "reason": "Les contours ne sont pas assez lisibles. Ajustez le croquis ou tracez les repères manuellement.",
+        "traces": {key: [] for key in GROUPS},
+        "warnings": [],
+        "method": "source-contours",
+    }
+    if count < 2:
+        return empty
+    components = sorted(stats[1:], key=lambda row: row[cv2.CC_STAT_AREA], reverse=True)
+    x, y, width, height, area = map(int, components[0])
+    if area < 12 or min(width, height) < 8:
+        return empty
+    for cx, cy, cw, ch, pixels in components[1:]:
+        if pixels > area * 0.45 and not (
+            x <= cx and y <= cy and cx + cw <= x + width and cy + ch <= y + height
+        ):
+            return {
+                **empty,
+                "reason": "Plusieurs objets sont visibles. Isolez une seule assise avant de proposer les tracés.",
+            }
+    margin = max(3, round(max(width, height) * 0.15))
+    left, top = max(0, x - margin), max(0, y - margin)
+    right, bottom = (
+        min(original.width, x + width + margin),
+        min(original.height, y + height + margin),
+    )
+    cropped = original.crop((left, top, right, bottom))
+    # Keep pen strokes at a stable working resolution. Upsampling too much
+    # would turn raster noise into small, physically impossible profile bends.
+    scale = 240 / max(width, height)
+    resized = cropped.resize(
+        (round(cropped.width * scale), round(cropped.height * scale)),
+        Image.Resampling.LANCZOS,
+    )
+    pad_x, pad_y = (512 - resized.width) // 2, (512 - resized.height) // 2
+    working = Image.new("RGB", (512, 512), "white")
+    working.paste(resized, (pad_x, pad_y))
+    result = _detect(working)
+    if result.get("issue") == "multiple_openings":
+        return result
+    mirrored = False
+    if not result["supported"]:
+        result = _detect(ImageOps.mirror(working))
+        mirrored = result["supported"]
+    if not result["supported"]:
+        return result
+    scale_x, scale_y = resized.width / cropped.width, resized.height / cropped.height
+    result["traces"] = {
+        key: [
+            [
+                float(
+                    ((512 - 1 - x * 512 if mirrored else x * 512) - pad_x) / scale_x
+                    + left
+                )
+                / original.width,
+                float((y * 512 - pad_y) / scale_y + top) / original.height,
+            ]
+            for x, y in points
+        ]
+        for key, points in result["traces"].items()
+    }
+    if any(
+        not (0 <= value <= 1)
+        for group in result["traces"].values()
+        for point in group
+        for value in point
+    ):
+        return {
+            **empty,
+            "reason": "Le plan proposé sort de l’image. Laissez une marge autour du meuble ou ajustez les repères manuellement.",
+        }
     return result

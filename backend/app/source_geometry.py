@@ -234,6 +234,34 @@ def bend_flat_polygon(flat, profile, arcs, thickness):
     return mesh
 
 
+def frame_polygon(spec):
+    d, t = spec.dimensions, spec.traces
+    margin = d.frame_width / 2
+    frame_top = d.seat_height - d.shell_thickness - d.frame_width / 2
+    frame_plane = [
+        [margin, frame_top],
+        [d.depth - margin, frame_top],
+        [d.depth - margin, 0],
+        [margin, 0],
+    ]
+    path = smooth_path(
+        side_coordinates(t["frame_path"], t["frame_quad"], frame_plane), count=64
+    )
+    path[:, 0] = margin + (path[:, 0] - path[:, 0].min()) / max(
+        np.ptp(path[:, 0]), 1
+    ) * (d.depth - 2 * margin)
+    path[:, 1] -= np.linspace(path[0, 1], path[-1, 1], len(path))
+    frame_flat = (
+        LineString(path)
+        .buffer(d.frame_width / 2, cap_style="round", join_style="round")
+        .intersection(box(-d.depth, 0, d.depth * 2, d.height))
+        .simplify(0.05, preserve_topology=True)
+    )
+    if frame_flat.geom_type != "Polygon" or not frame_flat.is_valid:
+        raise ValueError("Le chemin du piètement doit donner un flanc continu.")
+    return frame_flat
+
+
 def build_source_model(spec: SourceGeometry):
     validate_traces(spec.traces)
     d, t = spec.dimensions, spec.traces
@@ -372,28 +400,7 @@ def build_source_model(spec: SourceGeometry):
         xoff=-center_x,
     )
     shell = bend_flat_polygon(flat, profile, arcs, d.shell_thickness)
-    frame_top = d.seat_height - d.shell_thickness - d.frame_width / 2
-    frame_plane = [
-        [margin, frame_top],
-        [d.depth - margin, frame_top],
-        [d.depth - margin, 0],
-        [margin, 0],
-    ]
-    path = smooth_path(
-        side_coordinates(t["frame_path"], t["frame_quad"], frame_plane), count=64
-    )
-    path[:, 0] = margin + (path[:, 0] - path[:, 0].min()) / max(
-        np.ptp(path[:, 0]), 1
-    ) * (d.depth - 2 * margin)
-    path[:, 1] -= np.linspace(path[0, 1], path[-1, 1], len(path))
-    frame_flat = (
-        LineString(path)
-        .buffer(d.frame_width / 2, cap_style="round", join_style="round")
-        .intersection(box(-d.depth, 0, d.depth * 2, d.height))
-        .simplify(0.05, preserve_topology=True)
-    )
-    if frame_flat.geom_type != "Polygon" or not frame_flat.is_valid:
-        raise ValueError("Le chemin du piètement doit donner un flanc continu.")
+    frame_flat = frame_polygon(spec)
     frame = trimesh.creation.extrude_polygon(
         frame_flat, d.frame_thickness, engine="earcut"
     )
@@ -444,6 +451,8 @@ def validate_contacts(model):
 
 
 def write_geometry(spec: SourceGeometry, directory: Path):
+    from .reconstruction import quality_report
+
     directory.mkdir(parents=True, exist_ok=True)
     model = build_source_model(spec)
     fingerprint = geometry_fingerprint(spec)
@@ -483,8 +492,11 @@ def write_geometry(spec: SourceGeometry, directory: Path):
         )
         scene.add_geometry(mesh, node_name=p.name, geom_name=p.name)
     (directory / "model.glb").write_bytes(scene.export(file_type="glb"))
+    quality = quality_report(spec, model)
+    (directory / "quality.json").write_text(json.dumps(quality, indent=2))
     return {
         "fingerprint": fingerprint,
         "bounds_mm": model.bounds.tolist(),
-        "files": ["model.glb", "mesh.json", "geometry.json"],
+        "quality": quality,
+        "files": ["model.glb", "mesh.json", "geometry.json", "quality.json"],
     }
