@@ -71,6 +71,7 @@ class Store:
             "geometry_draft",
             "views",
             "production",
+            "validated_scene_id",
         ):
             project.setdefault(key, None)
         project.setdefault("production_settings", {})
@@ -159,13 +160,16 @@ class Store:
                     views=None,
                     cad=None,
                     production=None,
+                    validated_scene_id=None,
                 )
             if signature(
                 changes.get("sketch", project["sketch"]),
                 changes.get("settings", project["settings"]),
             ) != signature(project["sketch"], project["settings"]):
                 project["validated_variant_id"] = None
+                project["validated_scene_id"] = None
                 project["production"] = None
+                project["validated_scene_id"] = None
             if (
                 "dimensions" in changes
                 and changes["dimensions"] != project["dimensions"]
@@ -193,11 +197,39 @@ class Store:
                         "validated": False,
                         "dirty": True,
                     }
-                    project.update(views=None, cad=None, validated_variant_id=None, production=None)
+                    project.update(
+                        views=None,
+                        cad=None,
+                        validated_variant_id=None,
+                        production=None,
+                        validated_scene_id=None,
+                    )
             if "geometry" in changes and changes["geometry"] != project["geometry"]:
-                project.update(views=None, cad=None, validated_variant_id=None, production=None)
-            if ("production_settings" in changes and changes["production_settings"] != project["production_settings"]) or ("validated_variant_id" in changes and changes["validated_variant_id"] != project["validated_variant_id"]):
+                project.update(
+                    views=None,
+                    cad=None,
+                    validated_variant_id=None,
+                    production=None,
+                    validated_scene_id=None,
+                )
+            if (
+                "production_settings" in changes
+                and changes["production_settings"] != project["production_settings"]
+            ) or (
+                "validated_variant_id" in changes
+                and changes["validated_variant_id"] != project["validated_variant_id"]
+            ):
                 project["production"] = None
+            if (
+                "validated_scene_id" in changes
+                and changes["validated_scene_id"] != project["validated_scene_id"]
+            ):
+                project["production"] = None
+            if (
+                "validated_variant_id" in changes
+                and changes["validated_variant_id"] != project["validated_variant_id"]
+            ):
+                project["validated_scene_id"] = None
             project.update(changes)
             project["revision"] += 1
             project["updated_at"] = time.time()
@@ -328,8 +360,29 @@ class Store:
                     422, "Validez un croquis propre avant de générer les rendus."
                 )
             parent = None
-            if data.kind == "views" and (not project.get("geometry") or not project["geometry"]["validated"] or project["geometry"].get("dirty")):
-                raise HTTPException(422, "Contrôlez et validez la forme avant les quatre vues.")
+            if data.kind == "views" and (
+                not project.get("geometry")
+                or not project["geometry"]["validated"]
+                or project["geometry"].get("dirty")
+            ):
+                raise HTTPException(
+                    422, "Contrôlez et validez la forme avant les quatre vues."
+                )
+            if data.kind == "views":
+                from .source_geometry import (
+                    SourceGeometry,
+                    build_source_model,
+                    validate_contacts,
+                )
+
+                try:
+                    validate_contacts(
+                        build_source_model(
+                            SourceGeometry.model_validate(project["geometry"]["spec"])
+                        )
+                    )
+                except ValueError as error:
+                    raise HTTPException(422, str(error)) from None
             if data.kind == "scene":
                 if not project["validated_variant_id"]:
                     raise HTTPException(
@@ -371,6 +424,7 @@ class Store:
                 "comfy_prompt_id": None,
                 "parent_id": parent["id"] if parent else None,
                 "source": parent["output"] if parent else None,
+                "measurement_source": project.get("corrected") or project["sketch"],
                 "geometry": project.get("geometry") if data.kind == "views" else None,
                 "views": [],
             }
@@ -397,10 +451,19 @@ class Store:
             ):
                 raise HTTPException(422, "Choisissez un rendu terminé de ce projet.")
             if job["kind"] == "views":
-                if (len(job.get("views", [])) != 4 or {v["key"] for v in job["views"]} != {"front", "side", "top", "perspective"}
-                    or not project.get("geometry") or not project["geometry"]["validated"] or project["geometry"].get("dirty")
-                    or job["geometry"]["id"] != project["geometry"]["id"]):
-                    raise HTTPException(422, "Les quatre vues doivent être terminées et correspondre à la forme validée.")
+                if (
+                    len(job.get("views", [])) != 4
+                    or {v["key"] for v in job["views"]}
+                    != {"front", "side", "top", "perspective"}
+                    or not project.get("geometry")
+                    or not project["geometry"]["validated"]
+                    or project["geometry"].get("dirty")
+                    or job["geometry"]["id"] != project["geometry"]["id"]
+                ):
+                    raise HTTPException(
+                        422,
+                        "Les quatre vues doivent être terminées et correspondre à la forme validée.",
+                    )
             source = (
                 project["clean_validation"]["asset"]
                 if project.get("clean_validation")

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { ArrowRight, Check, LoaderCircle, PencilRuler } from "lucide-react";
 import { TraceEditor, emptyTraces, traceGroups } from "./TraceEditor";
 import type {
@@ -67,9 +67,6 @@ export function ShapeWorkspace({
       ) as Record<GeometryDimension, string>),
   );
   const [checked, setChecked] = useState(false);
-  const edited = useRef(false);
-  const save = useRef(onSaveDraft);
-  save.current = onSaveDraft;
   const jobs = project.jobs ?? [];
   const active = jobs.find(
     (j) => j.status === "queued" || j.status === "running",
@@ -81,24 +78,27 @@ export function ShapeWorkspace({
       j.sketch.id === source?.id &&
       j.result?.traces,
   );
-  useEffect(() => {
-    if (!source || !edited.current) return;
-    const timer = window.setTimeout(() => {
-      edited.current = false;
-      save.current({ source_asset_id: source.id, traces, dimensions });
-    }, 450);
-    return () => clearTimeout(timer);
-  }, [traces, dimensions, source?.id]);
   function updateTraces(value: TraceSet) {
-    edited.current = true;
     setChecked(false);
     setTraces(value);
+    if (source)
+      onSaveDraft({ source_asset_id: source.id, traces: value, dimensions });
   }
   function updateDimensions(value: typeof dimensions) {
-    edited.current = true;
     setChecked(false);
     setDimensions(value);
+    if (source)
+      onSaveDraft({ source_asset_id: source.id, traces, dimensions: value });
   }
+  const draftMatches = Boolean(
+    project.geometry &&
+    JSON.stringify(traces) === JSON.stringify(project.geometry.spec.traces) &&
+    dimensionsFields.every(
+      ({ key }) =>
+        dimensions[key] !== "" &&
+        Number(dimensions[key]) === project.geometry!.spec.dimensions[key],
+    ),
+  );
   const ready =
     dimensionsFields.every(
       ({ key }) =>
@@ -150,7 +150,7 @@ export function ShapeWorkspace({
           <section className="canvas-panel fabrication-preview">
             <div className="canvas-toolbar">
               <span>
-                {project.geometry.dirty
+                {project.geometry.dirty || !draftMatches
                   ? "Tracés modifiés · recalculer la forme"
                   : "Aperçu de la forme à contrôler"}
               </span>
@@ -262,7 +262,6 @@ export function ShapeWorkspace({
           className="button button-primary w-full shape-build"
           disabled={!ready || busy || saving}
           onClick={() => {
-            edited.current = false;
             setChecked(false);
             onBuild({
               source_asset_id: source.id,
@@ -279,7 +278,7 @@ export function ShapeWorkspace({
           <PencilRuler size={17} />
           Calculer la forme depuis les tracés
         </button>
-        {project.geometry && !project.geometry.dirty && (
+        {project.geometry && !project.geometry.dirty && draftMatches && (
           <div className="cad-validation">
             <label>
               <input

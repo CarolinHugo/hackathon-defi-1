@@ -41,3 +41,13 @@ def material_prompt(material: Material):
         else "polished"
     )
     return f"{wood}, {finish}, visible realistic wood grain, {sheen} surface"
+
+
+def shader_values(material: Material):
+    wood = WOOD_BY_ID[material.wood]
+    return {
+        "color": material.color if material.finish == "painted" else wood["color"],
+        "grain": material.grain_scale * wood["grain"],
+        "roughness": material.roughness,
+        "coat": 0.15 if material.finish == "oiled" else 0.03,
+    }

@@ -60,7 +60,26 @@ export interface SourceModel {
   urls: Record<string, string>;
   bounds_mm: number[][];
 }
+export interface ProductionSettings {
+  stock_width?: number | string;
+  stock_height?: number | string;
+  tool_diameter?: number | string;
+  gap?: number | string;
+  plies?: number | string;
+  bending?: "laminated";
+  assembly_notes?: string;
+}
+export interface ProductionResult {
+  id: string;
+  validated: boolean;
+  files: string[];
+  urls: Record<string, string>;
+  geometry_id: string;
+  batch_id: string;
+}
 export interface Project {
+  production_settings?: ProductionSettings;
+  production?: ProductionResult | null;
   geometry?: SourceModel | null;
   geometry_draft?: GeometryDraft | null;
   id: string;
@@ -73,6 +92,7 @@ export interface Project {
   sketch: Asset | null;
   crop: { x: number; y: number; width: number; height: number } | null;
   validated_variant_id: string | null;
+  validated_scene_id?: string | null;
   updated_at: number;
   corrected?: Asset | null;
   correction?: { corners: [number, number][] } | null;
@@ -118,7 +138,8 @@ export interface Job {
   } | null;
   parent_id: string | null;
   geometry?: SourceModel | null;
-  views?: {key: string; name: string; asset: Asset}[];
+  views?: { key: string; name: string; asset: Asset }[];
+  model_url?: string;
   variants?: { asset: Asset; name: string; seed: number }[];
   drawing_intention?: string;
 }
@@ -131,6 +152,7 @@ export type ProjectChanges = Partial<
     | "stage"
     | "drawing_intention"
     | "geometry_draft"
+    | "production_settings"
   >
 >;
 

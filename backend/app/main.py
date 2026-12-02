@@ -2,8 +2,6 @@ import os
 import io
 import json
 import zipfile
-import uuid
-import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -174,10 +172,28 @@ def create_app(data_dir=None, start_worker=False):
                 },
             )
 
+    @app.get("/api/projects/{project_id}/jobs/{job_id}/model")
+    def batch_model(project_id: str, job_id: str):
+        job = store.job(job_id)
+        if (
+            job["project_id"] != project_id
+            or job["kind"] != "views"
+            or job["status"] != "succeeded"
+            or not job.get("model_url")
+        ):
+            raise HTTPException(404, "Modèle de ce lot introuvable.")
+        return FileResponse(
+            store.root / "views" / job_id / "model.glb", media_type="model/gltf-binary"
+        )
+
     @app.get("/api/health")
     def health():
         result = {
             "local": True,
+            "blender": __import__(
+                "app.render_views", fromlist=["blender_binary"]
+            ).blender_binary()
+            is not None,
             "comfyui": False,
             "ollama": False,
             "vision_model": False,
@@ -201,48 +217,10 @@ def create_app(data_dir=None, start_worker=False):
 
     @app.post("/api/projects/{project_id}/cad")
     def cad(project_id: str, data: CadRequest):
-        from .cad import ChairParameters, generate_cad
-        from pydantic import ValidationError
-
-        store.assert_revision(project_id, data.revision)
-        if not data.confirmed_template:
-            raise HTTPException(
-                422,
-                "Choisissez et confirmez le gabarit de construction avant de le générer.",
-            )
-        try:
-            parameters = ChairParameters.model_validate(data.parameters)
-        except ValidationError as error:
-            raise HTTPException(
-                422, "; ".join(e["msg"] for e in error.errors())
-            ) from None
-        cad_id = uuid.uuid4().hex
-        directory = store.root / "cad" / cad_id
-        try:
-            manifest = generate_cad(parameters, directory)
-            result = {
-                "id": cad_id,
-                "validated": False,
-                **manifest,
-                "urls": {
-                    name: f"/api/projects/{project_id}/cad/{cad_id}/files/{name}"
-                    for name in manifest["files"]
-                },
-            }
-            dimensions = {
-                k: str(v) for k, v in parameters.model_dump().items() if k != "template"
-            }
-            return present(
-                store.update(
-                    project_id, data.revision, {"cad": result, "dimensions": dimensions}
-                )
-            )
-        except ValueError as error:
-            shutil.rmtree(directory, ignore_errors=True)
-            raise HTTPException(422, str(error)) from None
-        except Exception:
-            shutil.rmtree(directory, ignore_errors=True)
-            raise
+        raise HTTPException(
+            410,
+            "Ce gabarit indépendant du croquis est retiré. Utilisez la forme contrôlée et /production.",
+        )
 
     def current_cad(project_id):
         project = store.project(project_id)

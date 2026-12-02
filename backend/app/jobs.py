@@ -68,7 +68,12 @@ class Worker:
                 )
             elif job["kind"] == "trace":
                 progress(phase="Lecture des contours du dessin et des cotes avec Qwen")
-                result = propose_traces(image_path)
+                result = propose_traces(
+                    image_path,
+                    self.store.asset_path(
+                        job.get("measurement_source", job["sketch"])["id"]
+                    ),
+                )
                 progress(
                     status="succeeded",
                     phase="Tracés proposés · contrôle humain requis",
@@ -77,10 +82,36 @@ class Worker:
                 )
             elif job["kind"] == "views":
                 from .render_views import render_views
-                results = render_views(self.store.root / "geometry" / job["geometry"]["id"] / "mesh.json", job["settings"], progress, self.stop)
-                views = [{"key": key, "name": name, "asset": self.store.save_image(image, f"{key}.png")} for key, name, image in results]
-                progress(status="succeeded", phase="Quatre vues terminées · à contrôler", views=views,
-                         output=next(v["asset"] for v in views if v["key"] == "perspective"), finished_at=time.time())
+
+                results = render_views(
+                    self.store.root / "geometry" / job["geometry"]["id"] / "mesh.json",
+                    job["settings"],
+                    progress,
+                    self.stop,
+                )
+                views = [
+                    {
+                        "key": key,
+                        "name": name,
+                        "asset": self.store.save_image(image, f"{key}.png"),
+                    }
+                    for key, name, image in results
+                ]
+                from .render_views import write_material_model
+
+                write_material_model(
+                    self.store.root / "geometry" / job["geometry"]["id"] / "mesh.json",
+                    job["settings"]["material"],
+                    self.store.root / "views" / job["id"] / "model.glb",
+                )
+                progress(
+                    status="succeeded",
+                    phase="Quatre vues terminées · à contrôler",
+                    views=views,
+                    model_url=f"/api/projects/{job['project_id']}/jobs/{job['id']}/model",
+                    output=next(v["asset"] for v in views if v["key"] == "perspective"),
+                    finished_at=time.time(),
+                )
             elif job["kind"] == "clean":
                 with Image.open(image_path) as image:
                     content = control_image(image)

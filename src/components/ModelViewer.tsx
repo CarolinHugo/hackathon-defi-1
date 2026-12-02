@@ -40,7 +40,7 @@ export default function ModelViewer({ url }: { url: string }) {
     container.appendChild(renderer.domElement);
     renderer.domElement.setAttribute(
       "aria-label",
-      "Modèle 3D paramétrique, rotation et zoom à la souris",
+      "Modèle 3D, rotation et zoom à la souris",
     );
     renderer.domElement.setAttribute("role", "img");
     const scene = new THREE.Scene();
@@ -135,10 +135,7 @@ export default function ModelViewer({ url }: { url: string }) {
   }, [url]);
 
   return (
-    <section
-      className="model-preview"
-      aria-label="Aperçu du modèle paramétrique"
-    >
+    <section className="model-preview" aria-label="Aperçu du modèle 3D">
       <div className="model-toolbar">
         {(
           [

@@ -6,7 +6,12 @@ from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
 from .schemas import GeometryRequest, GeometryValidation
-from .source_geometry import SourceGeometry, write_geometry
+from .source_geometry import (
+    SourceGeometry,
+    write_geometry,
+    build_source_model,
+    validate_contacts,
+)
 
 
 def register_geometry_routes(app, store, present):
@@ -71,6 +76,14 @@ def register_geometry_routes(app, store, present):
                     422,
                     "Contrôlez une géométrie correspondant au croquis propre actuel.",
                 )
+            try:
+                validate_contacts(
+                    build_source_model(
+                        SourceGeometry.model_validate(p["geometry"]["spec"])
+                    )
+                )
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
             return present(
                 store.update(
                     project_id,

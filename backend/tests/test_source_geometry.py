@@ -158,3 +158,19 @@ def test_geometry_requires_current_validated_source_and_human_confirmation(tmp_p
             },
         ).json()
         assert p["geometry"] is None
+
+
+def test_self_intersecting_thick_bend_is_rejected_even_with_watertight_mesh():
+    folded = spec().model_dump()
+    folded["traces"]["shell_profile"] = [
+        [0.55, 0.49],
+        [0.68, 0.49],
+        [0.7, 0.488],
+        [0.86, 0.488],
+        [0.85, 0.475],
+        [0.86, 0.46],
+        [0.87, 0.2],
+        [0.88, 0.05],
+    ]
+    with pytest.raises(ValueError, match="épaisseur|cintrage|profil"):
+        build_source_model(SourceGeometry.model_validate(folded))
