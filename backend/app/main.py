@@ -289,6 +289,9 @@ def create_app(data_dir=None, start_worker=False):
     from .geometry_routes import register_geometry_routes
 
     register_geometry_routes(app, store, present)
+    from .production_routes import register_production_routes
+
+    register_production_routes(app, store, present)
 
     return app
 

@@ -16,6 +16,7 @@ const steps: { id: Stage; label: string }[] = [
   { id: "sketch", label: "Croquis" },
   { id: "renders", label: "Rendus" },
   { id: "fabrication", label: "3D & fabrication" },
+  { id: "summary", label: "Synthèse" },
 ];
 
 export function Sidebar({

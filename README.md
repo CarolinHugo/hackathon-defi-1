@@ -2,11 +2,11 @@
 
 Hackathon Alvéoles × Epitech, mercredi 2 décembre, TechSud, Saint-Pierre.
 
-Un atelier local pour importer un croquis de meuble, explorer des rendus, retenir une proposition puis préparer un gabarit CAO et ses contours de découpe.
+Un atelier local pour passer du croquis d’une assise en bois aux propositions propres, aux quatre vues du même meuble et à son dossier de production. Les décisions restent au designer.
 
 ## Lancer l’atelier
 
-Prérequis Node.js 24, pnpm, uv et Python 3.11. Les services Ollama et ComfyUI doivent être installés sur la machine. Voir [IA_LOCALE.md](IA_LOCALE.md).
+Prérequis : Node.js 24, pnpm, uv, Python 3.11, [Blender](https://www.blender.org/download/), Ollama et ComfyUI. Voir aussi [IA_LOCALE.md](IA_LOCALE.md).
 
 ```bash
 pnpm install --frozen-lockfile
@@ -14,67 +14,70 @@ uv sync --directory backend --frozen
 pnpm setup:models
 ```
 
-La dernière commande télécharge une seule fois le petit modèle de détourage U2NetP. Les projets et les images restent ensuite sur la machine.
+La dernière commande télécharge une seule fois U2NetP pour le détourage. Après installation des dépendances et modèles, le fonctionnement ne demande aucun service en ligne.
 
-Ouvrir Ollama et lancer ComfyUI sur `127.0.0.1:8188` avec ses options hors ligne.
+Ouvrir Ollama avec le modèle `qwen2.5vl:7b` sur `127.0.0.1:11434`, puis lancer ComfyUI depuis son dossier d’installation :
 
 ```bash
-# Depuis le dossier d’installation de ComfyUI
 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 .venv/bin/python main.py \
   --listen 127.0.0.1 --port 8188 --offline --disable-auto-launch
 ```
 
-Modèles attendus dans ComfyUI
+Modèles attendus dans ComfyUI :
 
 - `checkpoints/DreamShaper_8_pruned.safetensors`
 - `controlnet/control_v11p_sd15_lineart_fp16.safetensors`
 - `loras/lcm-lora-sdv1-5.safetensors`
 
-Le modèle Ollama attendu est `qwen2.5vl:7b`, sur `127.0.0.1:11434`.
+Blender est détecté dans le `PATH` ou dans `/Applications/Blender.app`. Ailleurs, définir `BLENDER_PATH` vers son exécutable. Les rendus Cycles utilisent le processeur par défaut ; `SKETCH2CNC_METAL=1` active Metal sur Mac compatible, avec une compilation initiale potentiellement longue.
 
-Lancer ensuite ces deux commandes dans deux terminaux depuis ce dépôt.
+Dans deux terminaux depuis le dépôt :
 
 ```bash
 pnpm api
 pnpm dev
 ```
 
-Ouvrir [l’atelier local](http://127.0.0.1:5173/). L’API écoute uniquement sur `127.0.0.1:8787`. Vite relaie les routes `/api` au serveur local.
+Ouvrir [l’atelier local](http://127.0.0.1:5173/). L’API écoute uniquement sur `127.0.0.1:8787`. Vite relaie `/api` au serveur local.
 
-## Parcours disponible
+## Parcours du designer
 
-1. Créer ou choisir un projet. Importer une image JPG, PNG ou WebP, puis recadrer une seule vue. Redresser le plan photographié avec les quatre coins réglables. ComfyUI propose trois croquis au trait guidés par votre intention. Comparer les propositions au dessin de départ et valider explicitement le croquis propre avant les rendus. Le croquis original est conservé.
-2. Choisir la finition et l’intention. Lancer le rendu avec DreamShaper 8, ControlNet Lineart et LCM. L’analyse facultative avec Qwen décrit les éléments visibles et n’invente pas de cotes.
-3. Comparer les rendus conservés et valider une proposition. Modifier le croquis, la finition, l’intention ou l’angle demande une nouvelle validation.
-4. Demander une vue studio ou une mise en situation. Le décor est généré séparément, puis la chaise détourée y est composée. Contrôler le détourage et la cohérence de la lumière. Une vue absente du croquis est une interprétation à valider. Pour conserver sa géométrie, recadrer le dessin correspondant.
-5. Exporter le croquis, le cadrage, le vrai rendu validé, ses réglages et ses mises en situation dans une archive ZIP.
-6. En fabrication, choisir explicitement le gabarit « Chaise en panneaux droits ». Saisir ses dimensions, la hauteur d’assise, les montants, le panneau disponible, le principe d’assemblage et l’outillage. Un exemple peut être chargé puis modifié.
-7. Construire et examiner le modèle 3D, les pièces placées sur le panneau et le plan de contrôle. Après validation, télécharger STEP, GLB, SVG, DXF, paramètres JSON et plan SVG.
+1. Créer ou choisir un projet. Importer une image JPG, PNG ou WebP, isoler une vue parmi celles de la feuille, puis régler les quatre coins de correction de perspective. L’original est conservé.
+2. Décrire l’intention du dessin propre. ComfyUI produit trois propositions avec DreamShaper 8, ControlNet Lineart et LCM. Comparer les contours et sélectionner explicitement le croquis retenu.
+3. Demander les tracés : les contours sont repérés dans les pixels du dessin. Qwen lit uniquement les cotes écrites, avec texte source et confiance ; aucune cote lisible signifie une liste JSON vide. Les mesures sont saisies par le designer ou reprises explicitement depuis une cote détectée. Les valeurs d’exemple ne sont pas présentées comme des mesures du croquis.
+4. Contrôler et déplacer les points des contours, de l’ouverture, des plans de référence, du profil de coque et du chemin des flancs. Choisir les dimensions, calculer le modèle, le comparer au croquis dans le visualiseur puis valider sa forme.
+5. Choisir parmi cinq bois, une finition brute, huilée ou peinte, une couleur personnalisée, la rugosité et le veinage. Générer en une fois **face, profil, dessus et perspective**, sur fond blanc. Blender utilise exactement les mêmes maillages et la même matière pour les quatre caméras ; aucune diffusion ne modifie ensuite leur forme. Valider le lot complet.
+6. Décrire le décor et créer la mise en situation. Le décor est généré séparément en local, puis le meuble de la perspective validée est détouré et composé. Contrôler le détourage, la lumière et le contact au sol, puis retenir explicitement la mise en situation. Seule la situation choisie entre dans le package.
+7. En fabrication, conserver ce même meuble. Choisir le panneau disponible, la fraise, l’espace entre pièces, le nombre de plis de la coque et le principe de fixation. Examiner le GLB, le STEP facetté, les contours par épaisseur, le plan de contrôle et le guide d’assemblage. Valider le dossier après contrôle.
+8. Ouvrir la **Synthèse** : avant/après, croquis retenu, quatre vues finales, situations et modèle 3D interactif. Télécharger un **package unique** contenant images, GLB, STEP, STL par pièce, SVG/DXF, plan, profil de cintrage, paramètres JSON, tracés source et guide. Une synthèse HTML consultable hors ligne accompagne l’archive.
 
-## Limites du gabarit de fabrication
+Les tâches sont conservées et les validations explicites. Une modification du croquis, des tracés ou de la matière invalide les étapes dépendantes. Une tâche interrompue au redémarrage peut être relancée. Un lot partiel, une ancienne forme ou un dossier non validé ne peut pas devenir le package final.
 
-La chaise en panneaux droits est un prototype paramétrique de cinq pièces, indépendant de la coque courbe Atto. Le croquis seul ne décrit pas suffisamment le cintrage et les assemblages de cette coque pour en déduire une construction exacte.
+## Construction prise en charge et limites
 
-Les dimensions sont choisies par le designer. Les pièces ne se chevauchent pas dans le modèle. La disposition sur le panneau conserve leur orientation et signale un panneau trop petit. Elle ne constitue pas un optimiseur de placement.
+Le prototype reconstruit une **coque assise–dossier à simple courbure et deux flancs plans**, à partir de tracés éditables sur le croquis. La détection des contours et les plans proposés sont des aides : un dessin peu lisible demande une correction humaine. Ce n’est pas une reconstruction automatique universelle de n’importe quel meuble. Le précédent gabarit indépendant en panneaux droits est retiré de la génération.
 
-Les exports 2D contiennent des contours nominaux en millimètres. Les calques `CUT`, `DRILL` et `STOCK` distinguent les contours de pièces, les perçages et le panneau. Le rayon des angles rentrants correspond au rayon de la fraise. Les perçages de vis demandent un outil dédié. Les avant-trous sur chants, la quincaillerie, le sens du fil, la résistance, la compensation outil et les parcours restent à contrôler et préparer avant usinage. Aucun G-code n’est généré.
+**Choix 3D : maillage régénérable depuis les tracés et les dimensions.** Ce choix conserve une seule géométrie entre les vues, le visualiseur et les fichiers. Le STEP est un solide facetté de ce même maillage, pas un modèle NURBS lisse. Les modèles et dimensions restent modifiables depuis les tracés ; aucun modèle Rhino exact n’est déduit d’une seule perspective.
+
+La coque est développée suivant sa fibre neutre puis répétée selon le nombre de plis choisis pour le lamellé-collé. Chaque pli possède son propre développé, calculé sur son rayon, et conserve l’ouverture. Les intersections, les appuis absents, les raccords effondrés et les profils dont l’épaisseur se croise sont refusés à la validation. Le contact géométrique ne constitue pas une vérification de résistance. Les flancs sont placés sur un panneau de leur propre épaisseur. Le placement conserve l’orientation et refuse un panneau trop petit ; ce n’est pas un optimiseur de nesting.
+
+Les SVG/DXF utilisent des contours fermés nominaux en millimètres, avec calques `CUT` et `STOCK`. Les perçages dont la position n’est pas définie ne sont pas inventés. Le profil de cintrage est fourni en JSON. Le moule, le retour élastique, la colle, le sens du fil, les contacts entre pièces, les fixations, la résistance, les dégagements de fraise et la compensation restent à vérifier avec l’atelier. Aucun G-code n’est généré.
 
 ## Données et vérification
 
-SQLite, les croquis, les rendus et les fichiers CAO sont conservés dans `.local-data/`, exclu de Git. Sauvegarder ce dossier complet pour conserver les projets. `SKETCH2CNC_DATA` permet de choisir un autre emplacement. Les tâches IA sont sérialisées pour limiter la concurrence en mémoire. Une opération interrompue au redémarrage est signalée et peut être relancée.
+SQLite, croquis, rendus et dossiers sont conservés dans `.local-data/`, exclu de Git. Sauvegarder ce dossier complet. `SKETCH2CNC_DATA` permet de choisir son emplacement. Les opérations IA et les lots de rendu sont sérialisés pour limiter la concurrence en mémoire.
 
 ```bash
 pnpm test
 pnpm build
 ```
 
-Les tests vérifient la persistance, les écritures concurrentes, les imports et cadrages, les validations, les archives, les erreurs des services locaux et la réouverture des fichiers CAO avec leurs dimensions.
+Les tests couvrent les conflits de sauvegarde, la correction de perspective, la sélection humaine, les invalidations, les contours issus d’un vrai dessin propre, l’ouverture du dossier, les volumes fermés, le GLB en mètres, la réouverture du STEP, les DXF en millimètres, les plis, la taille du panneau et les packages incomplets ou périmés.
 
 ## Sources et crédits
 
-- [Sujet du hackathon](sujet/SUJET.md) et [version PDF](sujet/SUJET.pdf)
-- [Starter pack du designer](starter-pack/)
-- [Documentation build123d](https://build123d.readthedocs.io/en/latest/)
+- [Sujet](sujet/SUJET.md), [PDF](sujet/SUJET.pdf) et [starter pack](starter-pack/)
+- [Blender](https://www.blender.org/), [build123d](https://build123d.readthedocs.io/en/latest/), [OpenCV](https://opencv.org/) et [trimesh](https://trimesh.org/)
 - [ComfyUI](https://github.com/Comfy-Org/ComfyUI), [Ollama](https://github.com/ollama/ollama) et [rembg](https://github.com/danielgatis/rembg)
 
-Les références Atto sont fournies par Anthony, © Anthony, avec son accord pour le hackathon. Les rendus générés restent des propositions à contrôler avec le designer. Le développement se fait en branches et Pull Requests, sans écriture directe sur `main`.
+Les références Atto sont fournies par Anthony, © Anthony, avec son accord pour le hackathon. Les propositions restent à contrôler avec le designer. Développement en branches et Pull Requests, commits conventionnels en anglais.

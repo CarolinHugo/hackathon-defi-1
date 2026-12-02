@@ -1,4 +1,4 @@
-export type Stage = "sketch" | "renders" | "fabrication";
+export type Stage = "sketch" | "renders" | "fabrication" | "summary";
 export type ViewMode = "studio" | "lifestyle";
 export type FinishId = "natural" | "blue" | "clay";
 

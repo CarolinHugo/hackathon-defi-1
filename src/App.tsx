@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Plus, Upload, X } from "lucide-react";
 import { Sidebar } from "./components/Sidebar";
 import { RenderWorkspace } from "./components/RenderWorkspace";
+import { SummaryWorkspace } from "./components/SummaryWorkspace";
 import { ShapeWorkspace } from "./components/ShapeWorkspace";
 import { SketchWorkspace } from "./components/SketchWorkspace";
 import { FabricationWorkspace } from "./components/FabricationWorkspace";
@@ -17,6 +18,7 @@ const stageDescriptions = {
   sketch: "Choisissez le croquis qui guidera votre projet.",
   renders: "Explorez les matières. Gardez votre intention.",
   fabrication: "De l’intention aux pièces à fabriquer.",
+  summary: "Votre projet, du croquis au dossier de production.",
 };
 
 export default function App() {
@@ -139,18 +141,11 @@ export default function App() {
             </button>
             <button
               className="button button-outline export-button"
-              disabled={!project.validated_variant_id || busy || data.saving}
-              onClick={() =>
-                void action(() =>
-                  downloadArchive(
-                    `/api/projects/${project.id}/export?expected_job_id=${project.validated_variant_id}`,
-                    `${projectFilename(project.name)}-selection.zip`,
-                  ),
-                )
-              }
+              disabled={busy || data.saving}
+              onClick={() => void patch({ stage: "summary" })}
             >
               <Upload size={18} />
-              <span>Exporter la sélection</span>
+              <span>Voir la synthèse</span>
             </button>
           </div>
         </header>
@@ -245,10 +240,31 @@ export default function App() {
                     "Rendu validé et conservé dans le projet.",
                   )
                 }
+                onValidateScene={(job_id) =>
+                  void action(
+                    () => data.perform("/scene/validate", { job_id }),
+                    "Mise en situation retenue.",
+                  )
+                }
                 onContinue={() => void patch({ stage: "fabrication" })}
                 onShowSketch={() => void patch({ stage: "sketch" })}
               />
             )
+          )}
+          {project.stage === "summary" && (
+            <SummaryWorkspace
+              project={project}
+              busy={busy || data.saving}
+              onStage={(stage) => void patch({ stage })}
+              onPackage={() =>
+                void action(() =>
+                  downloadArchive(
+                    `/api/projects/${project.id}/package?expected_production_id=${project.production!.id}`,
+                    `${projectFilename(project.name)}-production.zip`,
+                  ),
+                )
+              }
+            />
           )}
           {project.stage === "fabrication" && (
             <FabricationWorkspace
@@ -256,36 +272,43 @@ export default function App() {
               project={project}
               busy={busy}
               saving={data.saving}
-              onExport={() =>
-                void action(() =>
-                  downloadArchive(
-                    `/api/projects/${project.id}/cad/export?expected_cad_id=${project.cad!.id}`,
-                    `${projectFilename(project.name)}-fabrication.zip`,
-                  ),
-                )
+              onSettings={(production_settings) =>
+                void patch({ production_settings })
               }
-              onDimensionsChange={(dimensions) => void patch({ dimensions })}
-              onGenerate={(confirmed_template) =>
+              onGenerate={() =>
                 void action(() => {
-                  const parameters = Object.fromEntries(
-                    Object.entries(project.dimensions).map(([key, value]) => [
-                      key,
-                      key === "assembly" ? value : Number(value),
-                    ]),
-                  );
-                  return data.perform("/cad", {
-                    confirmed_template,
-                    parameters: { template: "panel-chair-v1", ...parameters },
+                  const settings = project.production_settings!;
+                  return data.perform("/production", {
+                    parameters: {
+                      ...settings,
+                      bending: "laminated",
+                      ...Object.fromEntries(
+                        [
+                          "stock_width",
+                          "stock_height",
+                          "tool_diameter",
+                          "gap",
+                          "plies",
+                        ].map((k) => [
+                          k,
+                          Number(settings[k as keyof typeof settings]),
+                        ]),
+                      ),
+                    },
                   });
-                }, "Modèle et contours générés à partir de vos paramètres.")
+                }, "Pièces et plan du meuble préparés.")
               }
               onValidate={() =>
                 void action(
                   () =>
-                    data.perform("/cad/validate", { cad_id: project.cad!.id }),
-                  "Modèle et pièces retenus.",
+                    data.perform("/production/validate", {
+                      production_id: project.production!.id,
+                    }),
+                  "Dossier de production retenu.",
                 )
               }
+              onSummary={() => void patch({ stage: "summary" })}
+              onRenders={() => void patch({ stage: "renders" })}
             />
           )}
         </div>

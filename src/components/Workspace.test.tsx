@@ -131,25 +131,18 @@ test("lifestyle gallery only presents scenes from the currently validated furnit
   expect(container.querySelector('img[src="/scene-b.png"]')).not.toBeNull();
 });
 
-test("a manually assembled model can be built without screw measurements", () => {
+test("fabrication cannot substitute a template before the source views are validated", () => {
   render(
     <FabricationWorkspace
       project={project}
       busy={false}
-      onDimensionsChange={vi.fn()}
+      onSettings={vi.fn()}
       onGenerate={vi.fn()}
       onValidate={vi.fn()}
+      onSummary={vi.fn()}
+      onRenders={vi.fn()}
     />,
   );
-  fireEvent.change(
-    screen.getByRole("combobox", { name: "Gabarit de construction" }),
-    { target: { value: "panel-chair-v1" } },
-  );
-  expect(
-    (
-      screen.getByRole("button", {
-        name: "Construire le modèle 3D",
-      }) as HTMLButtonElement
-    ).disabled,
-  ).toBe(false);
+  expect(screen.getByText("Terminer les vues du meuble")).toBeTruthy();
+  expect(screen.queryByText("Chaise en panneaux droits")).toBeNull();
 });
