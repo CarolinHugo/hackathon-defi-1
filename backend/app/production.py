@@ -132,10 +132,25 @@ def vectors(placed, p, directory):
         svg.append("</g></svg>")
         content = "\n".join(svg)
         (directory / f"cutting-{label}.svg").write_text(content)
+        bounds = np.asarray(
+            [
+                part["flat"].bounds
+                for part in placed
+                if part["thickness_mm"] == thickness
+            ]
+        )
+        padding = max(12, p.tool_diameter * 2)
+        x0 = max(0, bounds[:, 0].min() - padding)
+        y0 = max(0, p.stock_height - bounds[:, 3].max() - padding)
+        x1 = min(p.stock_width, bounds[:, 2].max() + padding)
+        y1 = min(p.stock_height, p.stock_height - bounds[:, 1].min() + padding)
         (directory / f"cutting-{label}-preview.svg").write_text(
             content.replace(
-                "</svg>", '<g id="LABELS">' + "".join(labels) + "</g></svg>"
+                f'width="{p.stock_width}mm" height="{p.stock_height}mm" viewBox="0 0 {p.stock_width} {p.stock_height}"',
+                f'width="{x1 - x0}mm" height="{y1 - y0}mm" viewBox="{x0} {y0} {x1 - x0} {y1 - y0}"',
+                1,
             )
+            .replace("</svg>", '<g id="LABELS">' + "".join(labels) + "</g></svg>")
             .replace('stroke-width="0.3"', 'stroke-width="1"')
             .replace("<polygon ", '<polygon vector-effect="non-scaling-stroke" ')
         )

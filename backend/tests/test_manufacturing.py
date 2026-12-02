@@ -104,6 +104,10 @@ def test_export_has_closed_nominal_cuts_separate_labels_and_an_exact_cutlist(tmp
         Polygon(points).hausdorff_distance(Polygon(list(cuts[0].get_points("xy"))))
         < 0.0001
     )
+    preview = ET.parse(tmp_path / "p/cutting-18mm-preview.svg").getroot()
+    preview_box = list(map(float, preview.attrib["viewBox"].split()))
+    assert preview_box[3] < parameters().stock_height / 2
+    assert preview.find("{*}g[@id='LABELS']") is not None
     for row in rows:
         item = next(
             p for p in result["metadata"]["parts"] if p["part_id"] == row["part_id"]

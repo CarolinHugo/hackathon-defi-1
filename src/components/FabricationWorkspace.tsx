@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import { ArrowRight, Check, Download, Ruler } from "lucide-react";
 import type { Project, ProductionSettings } from "../lib/api";
+import { ManufacturingReview } from "./ManufacturingReview";
 const ModelViewer = lazy(() => import("./ModelViewer"));
 const fields = [
   ["stock_width", "Largeur du panneau"],
@@ -29,9 +30,15 @@ export function FabricationWorkspace({
   onSummary,
   onRenders,
 }: Props) {
-  const [checked, setChecked] = useState(false);
+  const [checkedProduction, setCheckedProduction] = useState<string | null>(
+    null,
+  );
   const settings = project.production_settings ?? {};
   const result = project.production;
+  const checked = Boolean(result && checkedProduction === result.id);
+  const reportReady =
+    result?.metadata?.manufacturing?.version === 1 &&
+    result.metadata.manufacturing.ready;
   const batch = project.jobs.find(
     (j) => j.id === project.validated_variant_id && j.kind === "views",
   );
@@ -47,13 +54,16 @@ export function FabricationWorkspace({
       ([key]) =>
         settings[key] !== undefined &&
         settings[key] !== "" &&
+        Number.isFinite(Number(settings[key])) &&
         Number(settings[key]) > 0,
     ) &&
     Number.isInteger(Number(settings.plies)) &&
     Number(settings.plies) >= 2 &&
+    Number(settings.plies) <= 20 &&
+    Number(settings.gap) >= Number(settings.tool_diameter) &&
     (settings.assembly_notes?.trim().length ?? 0) >= 12;
   const update = (changes: Partial<ProductionSettings>) => {
-    setChecked(false);
+    setCheckedProduction(null);
     onSettings({ ...settings, ...changes });
   };
   if (!project.geometry?.validated || !batch || !scene)
@@ -108,6 +118,7 @@ export function FabricationWorkspace({
         </section>
         {result && (
           <>
+            <ManufacturingReview production={result} />
             <section className="cutting-preview">
               <h2>Pièces de votre meuble</h2>
               {result.files
@@ -120,8 +131,9 @@ export function FabricationWorkspace({
                 .map((f) => (
                   <figure key={f}>
                     <figcaption>
-                      Panneau {f.replace("cutting-", "").replace(".svg", "")} ·
-                      rouge : découpe
+                      Zone occupée · panneau{" "}
+                      {f.replace("cutting-", "").replace(".svg", "")} · rouge :
+                      découpe
                     </figcaption>
                     <img
                       src={
@@ -198,6 +210,13 @@ export function FabricationWorkspace({
             </label>
           ))}
         </div>
+        {Number(settings.gap) > 0 &&
+          Number(settings.gap) < Number(settings.tool_diameter) && (
+            <p className="quality-failed" role="alert">
+              L’espace doit être au moins égal au diamètre de la fraise (
+              {settings.tool_diameter} mm).
+            </p>
+          )}
         <p className="body-note">
           Épaisseur de chaque pli :{" "}
           {Number(settings.plies) > 0
@@ -242,12 +261,15 @@ export function FabricationWorkspace({
               <input
                 type="checkbox"
                 checked={checked || result.validated}
-                disabled={busy || result.validated}
-                onChange={(e) => setChecked(e.target.checked)}
+                disabled={busy || saving || result.validated}
+                onChange={(e) =>
+                  setCheckedProduction(e.target.checked ? result.id : null)
+                }
               />
               <span>
-                J’ai contrôlé les pièces, les épaisseurs, le cintrage, les
-                contacts et les fixations dans le modèle et le plan.
+                J’ai contrôlé les pièces, les épaisseurs, la fraise, les
+                espacements, les rayons, le cintrage et les fixations dans le
+                modèle et le plan.
               </span>
             </label>
             {result.validated ? (
@@ -261,7 +283,7 @@ export function FabricationWorkspace({
             ) : (
               <button
                 className="button button-outline w-full"
-                disabled={!checked || busy || saving}
+                disabled={!checked || !reportReady || busy || saving}
                 onClick={onValidate}
               >
                 Valider le dossier
