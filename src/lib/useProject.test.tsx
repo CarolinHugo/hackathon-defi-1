@@ -173,3 +173,42 @@ test("a revision conflict drops queued snapshots without overwriting another tab
   expect(patches).toBe(1);
   expect(onError).toHaveBeenCalled();
 });
+
+test("a fitting query waits for saved edits and never replaces the project with its result", async () => {
+  const saving = deferred<Response>();
+  const requests: { url: string; revision: number }[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (!init?.method) return Response.json([initial]);
+    const body = JSON.parse(init.body as string);
+    requests.push({ url, revision: body.revision });
+    if (init.method === "PATCH") return saving.promise;
+    return Response.json({
+      ready: true,
+      base_revision: 1,
+      spec: { source_asset_id: "drawing" },
+    });
+  });
+  const { result } = renderHook(() => useProject(vi.fn()));
+  await waitFor(() => expect(result.current.project?.id).toBe("chair"));
+  let write!: Promise<unknown>;
+  let query!: Promise<unknown>;
+  act(() => {
+    write = result.current.patch({ name: "Mes dimensions" });
+    query = result.current.query("/geometry/fit", {
+      spec: { source_asset_id: "drawing" },
+    });
+  });
+  await waitFor(() => expect(requests).toHaveLength(1));
+  saving.resolve(
+    Response.json({ ...initial, name: "Mes dimensions", revision: 1 }),
+  );
+  await act(async () => {
+    await Promise.all([write, query]);
+  });
+  expect(requests[1]).toEqual({
+    url: "/api/projects/chair/geometry/fit",
+    revision: 1,
+  });
+  expect(result.current.project?.name).toBe("Mes dimensions");
+  expect(result.current.project?.id).toBe("chair");
+});

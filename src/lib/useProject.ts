@@ -143,6 +143,21 @@ export function useProject(onError: (message: string) => void) {
     });
   }
 
+  function query<T>(suffix: string, body: unknown): Promise<T> {
+    const id = committed.current!.id;
+    const version = epoch.current;
+    return enqueue(async () => {
+      const current = requireProject(id, version);
+      return api<T>(projectPath(current.id) + suffix, {
+        method: "POST",
+        body: JSON.stringify({
+          revision: current.revision,
+          ...(body as object),
+        }),
+      });
+    });
+  }
+
   function upload(file: File) {
     const id = committed.current!.id;
     const version = epoch.current;
@@ -202,6 +217,7 @@ export function useProject(onError: (message: string) => void) {
     failure,
     patch,
     perform,
+    query,
     upload,
     select,
     create,

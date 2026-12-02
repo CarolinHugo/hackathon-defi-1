@@ -50,6 +50,41 @@ export interface GeometryDraft {
   traces: TraceSet;
   dimensions: Record<GeometryDimension, string | number>;
 }
+export interface GeometryQuality {
+  ready: boolean;
+  closed_parts: number;
+  part_count: number;
+  opening_count: number;
+  dimensions: {
+    key: GeometryDimension;
+    requested_mm: number;
+    actual_mm: number;
+    error_mm: number;
+    pass: boolean;
+  }[];
+  contacts: {
+    part: string;
+    gap_mm: number | null;
+    overlap_mm2: number;
+    pass: boolean;
+  }[];
+}
+export interface FitProposal {
+  ready: boolean;
+  spec: SourceSpec;
+  reason: string;
+  base_revision: number;
+  base_fingerprint: string;
+  changes: {
+    group: string;
+    point: number;
+    before: [number, number];
+    after: [number, number];
+    distance_source: number;
+  }[];
+  before?: GeometryQuality;
+  quality?: GeometryQuality;
+}
 export interface SourceModel {
   id: string;
   fingerprint: string;
@@ -59,6 +94,7 @@ export interface SourceModel {
   spec: SourceSpec;
   urls: Record<string, string>;
   bounds_mm: number[][];
+  quality?: GeometryQuality;
 }
 export interface ProductionSettings {
   stock_width?: number | string;

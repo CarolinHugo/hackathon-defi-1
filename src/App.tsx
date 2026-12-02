@@ -8,6 +8,7 @@ import { SketchWorkspace } from "./components/SketchWorkspace";
 import { FabricationWorkspace } from "./components/FabricationWorkspace";
 import { RenameDialog } from "./components/RenameDialog";
 import { useProject } from "./lib/useProject";
+import type { FitProposal } from "./lib/api";
 import { projectFilename, downloadArchive } from "./lib/export";
 
 interface Notice {
@@ -201,6 +202,9 @@ export default function App() {
               saving={data.saving}
               onPropose={() => void action(() => data.generate("trace"))}
               onSaveDraft={(geometry_draft) => void patch({ geometry_draft })}
+              onFit={(spec) =>
+                data.query<FitProposal>("/geometry/fit", { spec })
+              }
               onBuild={(spec) =>
                 void action(
                   () => data.perform("/geometry", { spec }),

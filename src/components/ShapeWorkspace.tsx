@@ -1,7 +1,10 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { ArrowRight, Check, LoaderCircle, PencilRuler } from "lucide-react";
+import { GeometryQuality } from "./GeometryQuality";
+import { TracePreview } from "./TracePreview";
 import { TraceEditor, emptyTraces, traceGroups } from "./TraceEditor";
 import type {
+  FitProposal,
   GeometryDimension,
   GeometryDraft,
   Project,
@@ -36,6 +39,7 @@ interface Props {
   saving: boolean;
   onPropose: () => void;
   onSaveDraft: (draft: GeometryDraft) => void;
+  onFit?: (spec: SourceSpec) => Promise<FitProposal>;
   onBuild: (spec: SourceSpec) => void;
   onValidate: () => void;
   onContinue: () => void;
@@ -49,6 +53,7 @@ export function ShapeWorkspace({
   onPropose,
   onSaveDraft,
   onBuild,
+  onFit,
   onValidate,
   onContinue,
   onSketch,
@@ -67,6 +72,57 @@ export function ShapeWorkspace({
       ) as Record<GeometryDimension, string>),
   );
   const [checked, setChecked] = useState(false);
+  const [fit, setFit] = useState<FitProposal | null>(null);
+  const [fitError, setFitError] = useState("");
+  const [fitting, setFitting] = useState(false);
+  const fitGeneration = useRef(0);
+  function invalidateFit() {
+    fitGeneration.current++;
+    setFit(null);
+    setFitError("");
+  }
+  function currentSpec(): SourceSpec {
+    return {
+      source_asset_id: source!.id,
+      traces,
+      dimensions: Object.fromEntries(
+        dimensionsFields.map(({ key }) => [key, Number(dimensions[key])]),
+      ) as SourceSpec["dimensions"],
+    };
+  }
+  const currentFit = fit && fit.base_revision === project.revision ? fit : null;
+  async function proposeFit() {
+    if (!onFit || !source) return;
+    const generation = ++fitGeneration.current;
+    const input = currentSpec();
+    setFitting(true);
+    setFit(null);
+    setFitError("");
+    try {
+      const response = await onFit(input);
+      if (generation !== fitGeneration.current) return;
+      if (
+        response.spec.source_asset_id !== input.source_asset_id ||
+        dimensionsFields.some(
+          ({ key }) => response.spec.dimensions[key] !== input.dimensions[key],
+        )
+      ) {
+        setFitError(
+          "La proposition ne correspond pas au croquis ou aux dimensions choisies. Relancez le calcul.",
+        );
+        return;
+      }
+      setFit(response);
+    } catch (error) {
+      if (generation === fitGeneration.current)
+        setFitError(
+          error instanceof Error ? error.message : "Ajustement indisponible.",
+        );
+    } finally {
+      setFitting(false);
+    }
+  }
+
   const jobs = project.jobs ?? [];
   const active = jobs.find(
     (j) => j.status === "queued" || j.status === "running",
@@ -79,12 +135,14 @@ export function ShapeWorkspace({
       j.result?.traces,
   );
   function updateTraces(value: TraceSet) {
+    invalidateFit();
     setChecked(false);
     setTraces(value);
     if (source)
       onSaveDraft({ source_asset_id: source.id, traces: value, dimensions });
   }
   function updateDimensions(value: typeof dimensions) {
+    invalidateFit();
     setChecked(false);
     setDimensions(value);
     if (source)
@@ -133,12 +191,20 @@ export function ShapeWorkspace({
               Revoir le croquis
             </button>
           </div>
-          <TraceEditor
+          <TracePreview
             source={source}
             traces={traces}
-            onChange={updateTraces}
-            disabled={busy}
+            proposed={currentFit?.ready ? currentFit.spec.traces : undefined}
           />
+          <details className="manual-traces">
+            <summary>Ajuster manuellement les tracés</summary>
+            <TraceEditor
+              source={source}
+              traces={traces}
+              onChange={updateTraces}
+              disabled={busy}
+            />
+          </details>
         </section>
         {active && (
           <div className="job-status" role="status">
@@ -171,8 +237,9 @@ export function ShapeWorkspace({
       <aside className="inspector">
         <h2>Conserver votre meuble</h2>
         <p className="body-note">
-          Lisez les contours proposés sur le croquis, puis ajustez les points et
-          vos dimensions. Les quatre vues utiliseront cette même forme.
+          Choisissez vos dimensions, comparez les contours au croquis et
+          demandez un ajustement des appuis. Vous pourrez examiner le modèle
+          avant de le valider.
         </p>
         <p className="body-note">
           Construction actuelle · coque cintrée suivant un profil et deux flancs
@@ -258,6 +325,72 @@ export function ShapeWorkspace({
               ))}
             </details>
           )}
+        {onFit && (
+          <section className="fitting-controls">
+            <button
+              className="button button-primary w-full"
+              disabled={!ready || busy || saving || fitting || Boolean(active)}
+              onClick={() => void proposeFit()}
+            >
+              {fitting ? (
+                <>
+                  <LoaderCircle className="spin" size={17} />
+                  Recherche des appuis…
+                </>
+              ) : (
+                <>Proposer un ajustement des appuis</>
+              )}
+            </button>
+            <p className="body-note">
+              La proposition conserve vos dimensions, la coque et l’ouverture.
+              Seul le chemin des flancs peut être ajusté, dans une marge limitée
+              autour du tracé.
+            </p>
+            {fitError && (
+              <p className="job-error" role="alert">
+                {fitError}
+              </p>
+            )}
+            {currentFit && (
+              <div className="fit-result" role="status">
+                <p>{currentFit.reason}</p>
+                {currentFit.quality && (
+                  <GeometryQuality value={currentFit.quality} />
+                )}
+                <p className="body-note">
+                  {currentFit.changes.length
+                    ? `${currentFit.changes.length} repères d’appui ajustés · dimensions conservées.`
+                    : "Aucun ajustement nécessaire."}
+                </p>
+                {currentFit.ready && (
+                  <button
+                    className="button button-primary w-full"
+                    disabled={busy || saving || fitting}
+                    onClick={() => {
+                      const accepted = currentFit.spec;
+                      setChecked(false);
+                      setTraces(accepted.traces);
+                      invalidateFit();
+                      onBuild(accepted);
+                    }}
+                  >
+                    Utiliser ces appuis et voir le modèle
+                    <ArrowRight size={17} />
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+        {project.geometry &&
+          !project.geometry.dirty &&
+          draftMatches &&
+          project.geometry.quality && (
+            <GeometryQuality
+              value={project.geometry.quality}
+              url={project.geometry.urls["quality.json"]}
+            />
+          )}
         <button
           className="button button-primary w-full shape-build"
           disabled={!ready || busy || saving}
@@ -303,7 +436,12 @@ export function ShapeWorkspace({
             ) : (
               <button
                 className="button button-outline w-full"
-                disabled={!checked || busy || saving}
+                disabled={
+                  !checked ||
+                  busy ||
+                  saving ||
+                  project.geometry.quality?.ready === false
+                }
                 onClick={onValidate}
               >
                 Valider cette forme
