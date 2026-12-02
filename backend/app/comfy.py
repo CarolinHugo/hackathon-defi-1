@@ -2,6 +2,7 @@ import time
 import uuid
 
 import httpx
+from .materials import Material, material_prompt
 
 CHECKPOINT = "DreamShaper_8_pruned.safetensors"
 CONTROLNET = "control_v11p_sd15_lineart_fp16.safetensors"
@@ -21,7 +22,12 @@ CAMERAS = {
 
 
 def render_graph(image_name, settings, seed):
-    positive = f"professional studio product photograph of one designer chair isolated on a seamless pure white background, {FINISHES[settings['finish']]}, {CAMERAS[settings['camera']]}, faithful to reference silhouette and proportions, soft shadows, sharp focus. Designer intention: {settings['intention']}"
+    selected_material = (
+        material_prompt(Material.model_validate(settings["material"]))
+        if settings.get("material")
+        else FINISHES[settings["finish"]]
+    )
+    positive = f"professional studio product photograph of one designer chair isolated on a seamless pure white background, {selected_material}, {CAMERAS[settings['camera']]}, faithful to reference silhouette and proportions, soft shadows, sharp focus. Designer intention: {settings['intention']}"
     return {
         "1": {
             "class_type": "CheckpointLoaderSimple",
@@ -115,11 +121,40 @@ def scene_graph(settings, seed):
     return graph
 
 
+def clean_graph(image_name, settings, seed, intention, denoise):
+    graph = render_graph(image_name, settings, seed)
+    graph["4"]["inputs"]["text"] = (
+        f"clean technical line drawing of exactly the same chair as reference, corrected perspective, black ink contour lines on pure white paper, preserve all parts and openings, no shading, no texture, professional furniture design sketch. Designer: {intention}"
+    )
+    graph["5"]["inputs"]["text"] = (
+        "photograph, photorealistic, color, gray background, room, shadow, texture, extra legs, extra chair, deformed silhouette, text, dimensions, watermark"
+    )
+    graph["9"] = {
+        "class_type": "VAEEncode",
+        "inputs": {"pixels": ["6", 0], "vae": ["1", 2]},
+    }
+    graph["8"]["inputs"]["strength"] = 1.2
+    graph["10"]["inputs"]["denoise"] = denoise
+    graph["12"]["inputs"]["filename_prefix"] = "sketch2cnc/clean"
+    return graph
+
+
 class ComfyClient:
     def __init__(self, base_url="http://127.0.0.1:8188"):
         self.base_url = base_url
 
-    def generate(self, image_bytes, settings, seed, progress, stop):
+    def generate(
+        self,
+        image_bytes,
+        settings,
+        seed,
+        progress,
+        stop,
+        *,
+        mode="render",
+        intention="",
+        denoise=0.35,
+    ):
         try:
             with httpx.Client(
                 base_url=self.base_url, timeout=30, trust_env=False
@@ -144,7 +179,11 @@ class ComfyClient:
                         if info.get("subfolder")
                         else info["name"]
                     )
-                    graph = render_graph(image_name, settings, seed)
+                    graph = (
+                        clean_graph(image_name, settings, seed, intention, denoise)
+                        if mode == "clean"
+                        else render_graph(image_name, settings, seed)
+                    )
                 else:
                     progress(phase="Préparation du décor dans ComfyUI")
                     graph = scene_graph(settings, seed)

@@ -7,13 +7,81 @@ export interface Asset {
   width: number;
   height: number;
 }
+export interface Material {
+  wood: string;
+  finish: "natural" | "oiled" | "painted";
+  color: string;
+  roughness: number;
+  grain_scale: number;
+}
 export interface Settings {
+  material?: Material;
   finish: FinishId;
   intention: string;
   camera: "sketch" | "front" | "side" | "top" | "perspective";
   scene: string;
 }
+export type TraceGroup =
+  | "back_quad"
+  | "back_outline"
+  | "hole_outline"
+  | "seat_quad"
+  | "seat_outline"
+  | "frame_quad"
+  | "shell_profile"
+  | "frame_path";
+export type TraceSet = Record<TraceGroup, [number, number][]>;
+export type GeometryDimension =
+  | "width"
+  | "height"
+  | "depth"
+  | "seat_height"
+  | "shell_thickness"
+  | "frame_thickness"
+  | "frame_width"
+  | "frame_inset";
+export interface SourceSpec {
+  source_asset_id: string;
+  traces: TraceSet;
+  dimensions: Record<GeometryDimension, number>;
+}
+export interface GeometryDraft {
+  source_asset_id: string;
+  traces: TraceSet;
+  dimensions: Record<GeometryDimension, string | number>;
+}
+export interface SourceModel {
+  id: string;
+  fingerprint: string;
+  validated: boolean;
+  dirty: boolean;
+  source_asset: Asset;
+  spec: SourceSpec;
+  urls: Record<string, string>;
+  bounds_mm: number[][];
+}
+export interface ProductionSettings {
+  stock_width?: number | string;
+  stock_height?: number | string;
+  tool_diameter?: number | string;
+  gap?: number | string;
+  plies?: number | string;
+  bending?: "laminated";
+  assembly_notes?: string;
+}
+export interface ProductionResult {
+  id: string;
+  validated: boolean;
+  files: string[];
+  urls: Record<string, string>;
+  geometry_id: string;
+  batch_id: string;
+}
 export interface Project {
+  production_settings?: ProductionSettings;
+  production?: ProductionResult | null;
+  geometry?: SourceModel | null;
+  geometry_draft?: GeometryDraft | null;
   id: string;
   name: string;
   revision: number;
@@ -24,7 +92,12 @@ export interface Project {
   sketch: Asset | null;
   crop: { x: number; y: number; width: number; height: number } | null;
   validated_variant_id: string | null;
+  validated_scene_id?: string | null;
   updated_at: number;
+  corrected?: Asset | null;
+  correction?: { corners: [number, number][] } | null;
+  drawing_intention?: string;
+  clean_validation?: { asset: Asset; job_id: string; signature: string } | null;
   jobs: Job[];
   cad: {
     id: string;
@@ -36,7 +109,7 @@ export interface Project {
 export interface Job {
   id: string;
   project_id: string;
-  kind: "render" | "analysis" | "scene";
+  kind: "render" | "analysis" | "scene" | "clean" | "trace" | "views";
   status: "queued" | "running" | "succeeded" | "failed";
   phase: string;
   error: string | null;
@@ -48,14 +121,39 @@ export interface Job {
   started_at: number | null;
   finished_at: number | null;
   result: {
-    description: string;
-    points_a_verifier: string[];
-    cotes_lisibles: string[];
+    description?: string;
+    points_a_verifier?: string[];
+    cotes_lisibles?: string[];
+    supported?: boolean;
+    reason?: string;
+    warnings?: string[];
+    traces?: TraceSet;
+    visible_dimensions?: {
+      field: string;
+      value: number;
+      unit: string;
+      source_text: string;
+      confidence: number;
+    }[];
   } | null;
   parent_id: string | null;
+  geometry?: SourceModel | null;
+  views?: { key: string; name: string; asset: Asset }[];
+  model_url?: string;
+  variants?: { asset: Asset; name: string; seed: number }[];
+  drawing_intention?: string;
 }
 export type ProjectChanges = Partial<
-  Pick<Project, "name" | "settings" | "dimensions" | "stage">
+  Pick<
+    Project,
+    | "name"
+    | "settings"
+    | "dimensions"
+    | "stage"
+    | "drawing_intention"
+    | "geometry_draft"
+    | "production_settings"
+  >
 >;
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {

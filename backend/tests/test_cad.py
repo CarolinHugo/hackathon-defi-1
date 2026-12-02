@@ -1,3 +1,4 @@
+from test_generation import project_with_sketch
 import json
 import struct
 import xml.etree.ElementTree as ET
@@ -95,52 +96,18 @@ def test_stock_too_small_is_reported_instead_of_overlapping_parts(tmp_path):
         )
 
 
-def test_changing_dimensions_invalidates_previous_cad_and_validation(tmp_path):
-    app = create_app(tmp_path)
-    with TestClient(app) as client:
-        p = client.post("/api/projects", json={"name": "Mon gabarit"}).json()
-        url = f"/api/projects/{p['id']}"
-        assert (
-            client.post(
-                url + "/cad",
-                json={
-                    "revision": 0,
-                    "confirmed_template": False,
-                    "parameters": PARAMETERS,
-                },
-            ).status_code
-            == 422
-        )
+def test_unrelated_panel_template_cannot_replace_the_source_furniture(tmp_path):
+    with TestClient(create_app(tmp_path)) as client:
+        p = project_with_sketch(client)
         response = client.post(
-            url + "/cad",
-            json={"revision": 0, "confirmed_template": True, "parameters": PARAMETERS},
+            f"/api/projects/{p['id']}/cad",
+            json={
+                "revision": p["revision"],
+                "confirmed_template": True,
+                "parameters": PARAMETERS,
+            },
         )
-        assert response.status_code == 200
-        p = response.json()
-        assert p["cad"]["validated"] is False
-        assert client.get(url + "/cad/export").status_code == 422
-        p = client.post(
-            url + "/cad/validate",
-            json={"revision": p["revision"], "cad_id": p["cad"]["id"]},
-        ).json()
-        assert p["cad"]["validated"] is True
-        assert (
-            client.get(
-                url + "/cad/export", params={"expected_cad_id": "stale-model"}
-            ).status_code
-            == 409
-        )
-        assert (
-            client.get(
-                url + "/cad/export", params={"expected_cad_id": p["cad"]["id"]}
-            ).status_code
-            == 200
-        )
-        p = client.patch(
-            url, json={"revision": p["revision"], "dimensions": {"height": "850"}}
-        ).json()
-        assert p["cad"] is None
-        assert client.get(url + "/cad/export").status_code == 422
+        assert response.status_code == 410
 
 
 def test_all_three_internal_side_corners_match_router_radius():

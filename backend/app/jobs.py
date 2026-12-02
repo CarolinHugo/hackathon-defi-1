@@ -7,7 +7,7 @@ from PIL import Image
 
 from .comfy import ComfyClient
 from .images import control_image, cutout, compose_scene
-from .vision import analyse
+from .vision import analyse, propose_traces
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +64,91 @@ class Worker:
                     status="succeeded",
                     phase="Analyse terminée",
                     result=result,
+                    finished_at=time.time(),
+                )
+            elif job["kind"] == "trace":
+                progress(phase="Lecture des contours du dessin et des cotes avec Qwen")
+                result = propose_traces(
+                    image_path,
+                    self.store.asset_path(
+                        job.get("measurement_source", job["sketch"])["id"]
+                    ),
+                )
+                progress(
+                    status="succeeded",
+                    phase="Tracés proposés · contrôle humain requis",
+                    result=result,
+                    finished_at=time.time(),
+                )
+            elif job["kind"] == "views":
+                from .render_views import render_views
+
+                results = render_views(
+                    self.store.root / "geometry" / job["geometry"]["id"] / "mesh.json",
+                    job["settings"],
+                    progress,
+                    self.stop,
+                )
+                views = [
+                    {
+                        "key": key,
+                        "name": name,
+                        "asset": self.store.save_image(image, f"{key}.png"),
+                    }
+                    for key, name, image in results
+                ]
+                from .render_views import write_material_model
+
+                write_material_model(
+                    self.store.root / "geometry" / job["geometry"]["id"] / "mesh.json",
+                    job["settings"]["material"],
+                    self.store.root / "views" / job["id"] / "model.glb",
+                )
+                progress(
+                    status="succeeded",
+                    phase="Quatre vues terminées · à contrôler",
+                    views=views,
+                    model_url=f"/api/projects/{job['project_id']}/jobs/{job['id']}/model",
+                    output=next(v["asset"] for v in views if v["key"] == "perspective"),
+                    finished_at=time.time(),
+                )
+            elif job["kind"] == "clean":
+                with Image.open(image_path) as image:
+                    content = control_image(image)
+                variants = []
+                for index, (name, denoise) in enumerate(
+                    (
+                        ("Trait fidèle", 0.22),
+                        ("Trait net", 0.34),
+                        ("Trait affirmé", 0.46),
+                    )
+                ):
+                    if self.stop.is_set():
+                        raise RuntimeError(
+                            "Préparation des croquis interrompue. Relancez les propositions."
+                        )
+                    progress(phase=f"Proposition de croquis {index + 1}/3 · {name}")
+                    seed = (job["seed"] + index) % 4294967296
+                    output = self.comfy.generate(
+                        content,
+                        job["settings"],
+                        seed,
+                        progress,
+                        self.stop,
+                        mode="clean",
+                        intention=job["drawing_intention"],
+                        denoise=denoise,
+                    )
+                    asset = self.store.import_image(
+                        output, f"croquis-propre-{index + 1}.png"
+                    )
+                    variants.append(
+                        {"asset": asset, "seed": seed, "name": name, "denoise": denoise}
+                    )
+                    progress(variants=variants)
+                progress(
+                    status="succeeded",
+                    phase="Trois croquis proposés · à contrôler",
                     finished_at=time.time(),
                 )
             elif job["kind"] == "scene":

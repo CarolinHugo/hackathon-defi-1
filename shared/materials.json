@@ -1,0 +1,37 @@
+[
+  {
+    "id": "oak",
+    "name": "Chêne",
+    "english": "oak",
+    "color": "#c4a06b",
+    "grain": 1.0
+  },
+  {
+    "id": "ash",
+    "name": "Frêne",
+    "english": "ash",
+    "color": "#ddc99f",
+    "grain": 1.25
+  },
+  {
+    "id": "walnut",
+    "name": "Noyer",
+    "english": "walnut",
+    "color": "#78523b",
+    "grain": 0.75
+  },
+  {
+    "id": "beech",
+    "name": "Hêtre",
+    "english": "beech",
+    "color": "#d5af8a",
+    "grain": 0.45
+  },
+  {
+    "id": "birch_plywood",
+    "name": "Contreplaqué de bouleau",
+    "english": "birch plywood",
+    "color": "#dfc99e",
+    "grain": 0.65
+  }
+]

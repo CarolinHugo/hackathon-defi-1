@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Plus, Upload, X } from "lucide-react";
 import { Sidebar } from "./components/Sidebar";
 import { RenderWorkspace } from "./components/RenderWorkspace";
+import { SummaryWorkspace } from "./components/SummaryWorkspace";
+import { ShapeWorkspace } from "./components/ShapeWorkspace";
 import { SketchWorkspace } from "./components/SketchWorkspace";
 import { FabricationWorkspace } from "./components/FabricationWorkspace";
 import { RenameDialog } from "./components/RenameDialog";
@@ -16,6 +18,7 @@ const stageDescriptions = {
   sketch: "Choisissez le croquis qui guidera votre projet.",
   renders: "Explorez les matières. Gardez votre intention.",
   fabrication: "De l’intention aux pièces à fabriquer.",
+  summary: "Votre projet, du croquis au dossier de production.",
 };
 
 export default function App() {
@@ -24,6 +27,7 @@ export default function App() {
   const { project, patch } = data;
   const [renameOpen, setRenameOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [shapeOpen, setShapeOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -98,6 +102,7 @@ export default function App() {
         stage={project.stage}
         sketch={sketch}
         renderValidated={Boolean(project.validated_variant_id)}
+        sketchValidated={Boolean(project.clean_validation)}
         onStageChange={(stage) => void patch({ stage })}
         onImport={() => fileInput.current?.click()}
         onRename={() => setRenameOpen(true)}
@@ -136,18 +141,11 @@ export default function App() {
             </button>
             <button
               className="button button-outline export-button"
-              disabled={!project.validated_variant_id || busy || data.saving}
-              onClick={() =>
-                void action(() =>
-                  downloadArchive(
-                    `/api/projects/${project.id}/export?expected_job_id=${project.validated_variant_id}`,
-                    `${projectFilename(project.name)}-selection.zip`,
-                  ),
-                )
-              }
+              disabled={busy || data.saving}
+              onClick={() => void patch({ stage: "summary" })}
             >
               <Upload size={18} />
-              <span>Exporter la sélection</span>
+              <span>Voir la synthèse</span>
             </button>
           </div>
         </header>
@@ -168,6 +166,22 @@ export default function App() {
                   "Croquis enregistré en local.",
                 )
               }
+              onRectify={(corners) =>
+                void action(
+                  () => data.perform("/rectify", { corners }),
+                  "Perspective corrigée, original conservé.",
+                )
+              }
+              onGenerate={() => void action(() => data.generate("clean"))}
+              onIntentionChange={(drawing_intention) =>
+                void patch({ drawing_intention })
+              }
+              onValidateDrawing={(job_id, asset_id) =>
+                void action(
+                  () => data.perform("/drawing/validate", { job_id, asset_id }),
+                  "Croquis propre validé pour la suite.",
+                )
+              }
               onCrop={(crop) =>
                 void action(
                   () => data.perform("/crop", crop),
@@ -177,27 +191,79 @@ export default function App() {
               onContinue={() => void patch({ stage: "renders" })}
             />
           )}
-          {project.stage === "renders" && (
-            <RenderWorkspace
+          {project.stage === "renders" &&
+          project.clean_validation &&
+          (shapeOpen || !project.geometry?.validated) ? (
+            <ShapeWorkspace
+              key={project.clean_validation.asset.id}
               project={project}
-              busy={busy || data.saving}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
-              onSettings={(settings) => void patch({ settings })}
-              onGenerate={(kind) =>
-                void action(async () => {
-                  const job = await data.generate(kind);
-                  if (kind !== "analysis") setSelectedId(job.id);
-                })
-              }
-              onValidate={(job_id) =>
+              busy={busy}
+              saving={data.saving}
+              onPropose={() => void action(() => data.generate("trace"))}
+              onSaveDraft={(geometry_draft) => void patch({ geometry_draft })}
+              onBuild={(spec) =>
                 void action(
-                  () => data.perform("/validate", { job_id }),
-                  "Rendu validé et conservé dans le projet.",
+                  () => data.perform("/geometry", { spec }),
+                  "Forme calculée à partir des tracés.",
                 )
               }
-              onContinue={() => void patch({ stage: "fabrication" })}
-              onShowSketch={() => void patch({ stage: "sketch" })}
+              onValidate={() =>
+                void action(
+                  () =>
+                    data.perform("/geometry/validate", {
+                      geometry_id: project.geometry!.id,
+                    }),
+                  "Forme validée pour les vues et la fabrication.",
+                )
+              }
+              onContinue={() => setShapeOpen(false)}
+              onSketch={() => void patch({ stage: "sketch" })}
+            />
+          ) : (
+            project.stage === "renders" && (
+              <RenderWorkspace
+                project={project}
+                busy={busy || data.saving}
+                selectedId={selectedId}
+                onSelect={setSelectedId}
+                onEditGeometry={() => setShapeOpen(true)}
+                onSettings={(settings) => void patch({ settings })}
+                onGenerate={(kind) =>
+                  void action(async () => {
+                    const job = await data.generate(kind);
+                    if (kind !== "analysis") setSelectedId(job.id);
+                  })
+                }
+                onValidate={(job_id) =>
+                  void action(
+                    () => data.perform("/validate", { job_id }),
+                    "Rendu validé et conservé dans le projet.",
+                  )
+                }
+                onValidateScene={(job_id) =>
+                  void action(
+                    () => data.perform("/scene/validate", { job_id }),
+                    "Mise en situation retenue.",
+                  )
+                }
+                onContinue={() => void patch({ stage: "fabrication" })}
+                onShowSketch={() => void patch({ stage: "sketch" })}
+              />
+            )
+          )}
+          {project.stage === "summary" && (
+            <SummaryWorkspace
+              project={project}
+              busy={busy || data.saving}
+              onStage={(stage) => void patch({ stage })}
+              onPackage={() =>
+                void action(() =>
+                  downloadArchive(
+                    `/api/projects/${project.id}/package?expected_production_id=${project.production!.id}`,
+                    `${projectFilename(project.name)}-production.zip`,
+                  ),
+                )
+              }
             />
           )}
           {project.stage === "fabrication" && (
@@ -206,36 +272,43 @@ export default function App() {
               project={project}
               busy={busy}
               saving={data.saving}
-              onExport={() =>
-                void action(() =>
-                  downloadArchive(
-                    `/api/projects/${project.id}/cad/export?expected_cad_id=${project.cad!.id}`,
-                    `${projectFilename(project.name)}-fabrication.zip`,
-                  ),
-                )
+              onSettings={(production_settings) =>
+                void patch({ production_settings })
               }
-              onDimensionsChange={(dimensions) => void patch({ dimensions })}
-              onGenerate={(confirmed_template) =>
+              onGenerate={() =>
                 void action(() => {
-                  const parameters = Object.fromEntries(
-                    Object.entries(project.dimensions).map(([key, value]) => [
-                      key,
-                      key === "assembly" ? value : Number(value),
-                    ]),
-                  );
-                  return data.perform("/cad", {
-                    confirmed_template,
-                    parameters: { template: "panel-chair-v1", ...parameters },
+                  const settings = project.production_settings!;
+                  return data.perform("/production", {
+                    parameters: {
+                      ...settings,
+                      bending: "laminated",
+                      ...Object.fromEntries(
+                        [
+                          "stock_width",
+                          "stock_height",
+                          "tool_diameter",
+                          "gap",
+                          "plies",
+                        ].map((k) => [
+                          k,
+                          Number(settings[k as keyof typeof settings]),
+                        ]),
+                      ),
+                    },
                   });
-                }, "Modèle et contours générés à partir de vos paramètres.")
+                }, "Pièces et plan du meuble préparés.")
               }
               onValidate={() =>
                 void action(
                   () =>
-                    data.perform("/cad/validate", { cad_id: project.cad!.id }),
-                  "Modèle et pièces retenus.",
+                    data.perform("/production/validate", {
+                      production_id: project.production!.id,
+                    }),
+                  "Dossier de production retenu.",
                 )
               }
+              onSummary={() => void patch({ stage: "summary" })}
+              onRenders={() => void patch({ stage: "renders" })}
             />
           )}
         </div>

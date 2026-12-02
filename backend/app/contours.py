@@ -1,0 +1,307 @@
+"""Image-grounded trace proposals. No stock chair coordinates are used."""
+
+import heapq
+
+import cv2
+import numpy as np
+from shapely.geometry import Polygon, LineString
+from skimage.morphology import skeletonize
+
+from .source_geometry import GROUPS
+
+
+def _polygon(contour):
+    points = cv2.approxPolyDP(contour, 1.4, True).reshape(-1, 2)
+    polygon = Polygon(points)
+    if not polygon.is_valid:
+        polygon = polygon.buffer(0)
+    if polygon.geom_type != "Polygon":
+        polygon = max(polygon.geoms, key=lambda p: p.area)
+    return polygon
+
+
+def _quad(polygon, seat=False):
+    corners = cv2.boxPoints(
+        cv2.minAreaRect(np.asarray(polygon.exterior.coords[:-1], dtype=np.float32))
+    )
+    by_y = sorted(corners.tolist(), key=lambda p: p[1])
+    top = sorted(by_y[:2])
+    bottom = sorted(by_y[2:])
+    return (
+        [bottom[0], bottom[1], top[1], top[0]]
+        if seat
+        else [top[0], top[1], bottom[1], bottom[0]]
+    )
+
+
+def _path(skeleton, start, end):
+    ys, xs = np.nonzero(skeleton)
+    vertices = set(zip(xs.tolist(), ys.tolist()))
+    if not vertices:
+        raise ValueError("Le trait du piètement est interrompu.")
+    first = min(vertices, key=lambda p: (p[0] - start[0]) ** 2 + (p[1] - start[1]) ** 2)
+    last = min(vertices, key=lambda p: (p[0] - end[0]) ** 2 + (p[1] - end[1]) ** 2)
+    costs, previous, queue = {first: 0}, {}, [(0, first)]
+    while queue:
+        distance, node = heapq.heappop(queue)
+        if node == last:
+            break
+        if distance > costs[node]:
+            continue
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                target = (node[0] + dx, node[1] + dy)
+                if (dx == 0 and dy == 0) or target not in vertices:
+                    continue
+                score = distance + (1.414 if dx and dy else 1)
+                if score < costs.get(target, float("inf")):
+                    costs[target] = score
+                    previous[target] = node
+                    heapq.heappush(queue, (score, target))
+    if last not in costs:
+        raise ValueError(
+            "Les deux pieds du flanc ne sont pas reliés par un trait exploitable."
+        )
+    nodes = [last]
+    while nodes[-1] != first:
+        nodes.append(previous[nodes[-1]])
+    result = cv2.approxPolyDP(
+        np.asarray(nodes[::-1], dtype=np.float32).reshape(-1, 1, 2), 1.5, False
+    ).reshape(-1, 2)
+    return result
+
+
+def grounded_traces(image):
+    result = {
+        "supported": False,
+        "reason": "Les contours ne sont pas assez lisibles. Ajustez le croquis ou tracez les repères manuellement.",
+        "traces": {key: [] for key in GROUPS},
+        "warnings": [],
+        "method": "source-contours",
+    }
+    gray = np.asarray(image.convert("L"))
+    height, width = gray.shape
+    mask = np.uint8(gray < 115) * 255
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((2, 2), np.uint8))
+    contours, hierarchy = cv2.findContours(mask, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
+    if hierarchy is None:
+        return result
+    hierarchy = hierarchy[0]
+    try:
+        boxes = [cv2.boundingRect(c) for c in contours]
+        areas = [cv2.contourArea(c) for c in contours]
+        faces = [
+            i
+            for i, (x, y, w, h) in enumerate(boxes)
+            if hierarchy[i, 3] >= 0
+            and areas[i] > width * height * 0.008
+            and w > width * 0.1
+            and h > height * 0.1
+        ]
+        if not faces:
+            return result
+        face_id = max(faces, key=lambda i: areas[i])
+        face = _polygon(contours[face_id])
+        root = int(hierarchy[face_id, 3])
+        root_box = boxes[root]
+        object_width, object_height = root_box[2:]
+        # Closed white areas inside the drawn leg strokes give their actual path.
+        legs = [
+            i
+            for i, (x, y, w, h) in enumerate(boxes)
+            if hierarchy[i, 3] == root
+            and i != face_id
+            and h > object_height * 0.18
+            and w < h * 0.45
+            and y > face.bounds[1] + (face.bounds[3] - face.bounds[1]) * 0.6
+            and areas[i] > 30
+        ]
+        if len(legs) < 2:
+            return result
+        front = max(legs, key=lambda i: boxes[i][1] + boxes[i][3])
+        front_center = boxes[front][0] + boxes[front][2] / 2
+        rear_candidates = [
+            i
+            for i in legs
+            if boxes[i][0] + boxes[i][2] / 2 > front_center + object_width * 0.1
+        ]
+        if not rear_candidates:
+            return result
+        rear = max(rear_candidates, key=lambda i: boxes[i][1] + boxes[i][3])
+        rear_center = boxes[rear][0] + boxes[rear][2] / 2
+        connectors = [
+            i
+            for i, (x, y, w, h) in enumerate(boxes)
+            if i not in (face_id, front, rear)
+            and hierarchy[i, 3] == root
+            and w > object_width * 0.2
+            and h < object_height * 0.25
+            and x <= front_center + 10
+            and x + w >= rear_center - 10
+            and areas[i] > 40
+        ]
+        if not connectors:
+            return result
+        connector = max(connectors, key=lambda i: areas[i])
+        frame_mask = np.zeros_like(mask)
+        cv2.drawContours(
+            frame_mask,
+            [contours[i] for i in (front, connector, rear)],
+            -1,
+            255,
+            cv2.FILLED,
+        )
+        frame_mask = cv2.dilate(frame_mask, np.ones((3, 3), np.uint8), iterations=2)
+
+        def foot(index):
+            points = contours[index].reshape(-1, 2)
+            return points[points[:, 1] >= points[:, 1].max() - 2].mean(axis=0)
+
+        path = _path(skeletonize(frame_mask > 0), foot(front), foot(rear))
+        highest = path[:, 1].min()
+        first = next(
+            p for p in path[1:] if p[1] <= highest + (path[0, 1] - highest) * 0.2
+        )
+        last = next(
+            p for p in path[-2::-1] if p[1] <= highest + (path[-1, 1] - highest) * 0.2
+        )
+        frame_quad = [first, last, path[-1], path[0]]
+        # Detect enclosed opening contours nested inside the shell face.
+        descendants = []
+        for i in range(len(contours)):
+            parent, depth = int(hierarchy[i, 3]), 0
+            while parent >= 0 and parent != face_id:
+                parent = int(hierarchy[parent, 3])
+                depth += 1
+            if parent == face_id and areas[i] > face.area * 0.025:
+                descendants.append((i, depth))
+        hole = None
+        if descendants:
+            deepest = max(depth for _, depth in descendants)
+            hole_id = max(
+                (i for i, depth in descendants if depth == deepest),
+                key=lambda i: areas[i],
+            )
+            candidate = _polygon(contours[hole_id])
+            if face.contains(candidate):
+                hole = candidate
+        points = np.asarray(face.exterior.coords[:-1])
+        hull = face.convex_hull
+        concavity = [
+            float(
+                Polygon([(x, y), (x + 0.001, y), (x, y + 0.001)]).centroid.distance(
+                    hull.boundary
+                )
+            )
+            for x, y in points
+        ]
+        left_candidates = [
+            i
+            for i, (x, y) in enumerate(points)
+            if x < face.centroid.x
+            and y > face.bounds[1] + (face.bounds[3] - face.bounds[1]) * 0.3
+        ]
+        junction_left = points[max(left_candidates, key=lambda i: concavity[i])]
+        target_y = (
+            hole.bounds[3] + 2
+            if hole
+            else junction_left[1] + (face.bounds[3] - face.bounds[1]) * 0.12
+        )
+        right_candidates = [
+            p for p in points if p[0] > face.centroid.x and p[1] >= target_y
+        ]
+        junction_right = max(right_candidates, key=lambda p: p[0])
+        if junction_right[0] - junction_left[0] < object_width * 0.15:
+            return result
+        slope = (junction_right[1] - junction_left[1]) / (
+            junction_right[0] - junction_left[0]
+        )
+        if hole:
+            clearance = (
+                max(
+                    y - (junction_left[1] + slope * (x - junction_left[0]))
+                    for x, y in hole.exterior.coords
+                )
+                + 3
+            )
+            if clearance > 0:
+                junction_left = junction_left + [0, clearance]
+                junction_right = junction_right + [0, clearance]
+        line_y = lambda x: junction_left[1] + slope * (x - junction_left[0])
+        upper = Polygon(
+            [
+                (-width, -height),
+                (width * 2, -height),
+                (width * 2, line_y(width * 2)),
+                (-width, line_y(-width)),
+            ]
+        )
+        back = face.intersection(upper)
+        seat = face.difference(upper)
+        if (
+            back.geom_type != "Polygon"
+            or seat.geom_type != "Polygon"
+            or min(back.area, seat.area) < face.area * 0.06
+        ):
+            return result
+        if hole and not back.contains(hole):
+            result["warnings"].append(
+                "Vérifiez la limite entre assise et dossier autour de l’ouverture."
+            )
+        junction = face.intersection(
+            LineString([(-width, line_y(-width)), (width * 2, line_y(width * 2))])
+        )
+        if junction.geom_type != "LineString":
+            return result
+        junction_ends = sorted(list(junction.coords), key=lambda point: point[0])
+        back_quad = _quad(back)[:2] + [junction_ends[-1], junction_ends[0]]
+        seat_quad = _quad(seat, seat=True)[:2] + [junction_ends[-1], junction_ends[0]]
+        front_point = max(
+            (p for p in points if p[1] >= points[:, 1].max() - 3), key=lambda p: p[0]
+        )
+        top_point = max(
+            (p for p in points if p[1] <= points[:, 1].min() + 10), key=lambda p: p[0]
+        )
+        start = int(np.argmin(np.linalg.norm(points - front_point, axis=1)))
+        end = int(np.argmin(np.linalg.norm(points - top_point, axis=1)))
+        paths = []
+        for step in (1, -1):
+            indices, index = [start], start
+            while index != end and len(indices) <= len(points):
+                index = (index + step) % len(points)
+                indices.append(index)
+            curve = points[indices]
+            paths.append(curve)
+        profile = min(
+            paths, key=lambda p: np.linalg.norm(np.diff(p, axis=0), axis=1).sum()
+        )
+
+        def outline(polygon):
+            return list(
+                polygon.simplify(1.1, preserve_topology=True).exterior.coords[:-1]
+            )
+
+        pixel_traces = {
+            "back_quad": back_quad,
+            "back_outline": outline(back),
+            "hole_outline": outline(hole) if hole else [],
+            "seat_quad": seat_quad,
+            "seat_outline": outline(seat),
+            "frame_quad": frame_quad,
+            "shell_profile": profile.tolist(),
+            "frame_path": path.tolist(),
+        }
+        result.update(
+            supported=True,
+            reason="Contours repérés sur le trait du croquis. Contrôlez les plans et les jonctions avant validation.",
+            traces={
+                key: [[float(x) / width, float(y) / height] for x, y in values]
+                for key, values in pixel_traces.items()
+            },
+        )
+        result["warnings"].append(
+            "Les plans de perspective et la jonction assise-dossier sont des propositions à ajuster sur le dessin."
+        )
+    except (ValueError, StopIteration, IndexError, cv2.error):
+        return result
+    return result

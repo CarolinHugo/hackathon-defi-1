@@ -2,8 +2,6 @@ import os
 import io
 import json
 import zipfile
-import uuid
-import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -19,9 +17,12 @@ from .schemas import (
     Validation,
     CadRequest,
     CadValidation,
+    Rectify,
+    DrawingValidation,
 )
 from .store import Store
 from .jobs import Worker
+from .materials import WOODS
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -41,6 +42,10 @@ def create_app(data_dir=None, start_worker=False):
 
     app = FastAPI(title="Sketch2CNC local", version="0.2.0", lifespan=lifespan)
     app.state.store = store
+
+    @app.get("/api/materials")
+    def materials():
+        return WOODS
 
     def present(project):
         return {**project, "jobs": store.all_jobs(project["id"])}
@@ -97,6 +102,14 @@ def create_app(data_dir=None, start_worker=False):
     @app.post("/api/projects/{project_id}/crop")
     def crop(project_id: str, data: Crop):
         return present(store.crop(project_id, data))
+
+    @app.post("/api/projects/{project_id}/rectify")
+    def rectify(project_id: str, data: Rectify):
+        return present(store.rectify(project_id, data))
+
+    @app.post("/api/projects/{project_id}/drawing/validate")
+    def validate_drawing(project_id: str, data: DrawingValidation):
+        return present(store.validate_drawing(project_id, data))
 
     @app.get("/api/assets/{asset_id}")
     def image(asset_id: str):
@@ -159,10 +172,28 @@ def create_app(data_dir=None, start_worker=False):
                 },
             )
 
+    @app.get("/api/projects/{project_id}/jobs/{job_id}/model")
+    def batch_model(project_id: str, job_id: str):
+        job = store.job(job_id)
+        if (
+            job["project_id"] != project_id
+            or job["kind"] != "views"
+            or job["status"] != "succeeded"
+            or not job.get("model_url")
+        ):
+            raise HTTPException(404, "Modèle de ce lot introuvable.")
+        return FileResponse(
+            store.root / "views" / job_id / "model.glb", media_type="model/gltf-binary"
+        )
+
     @app.get("/api/health")
     def health():
         result = {
             "local": True,
+            "blender": __import__(
+                "app.render_views", fromlist=["blender_binary"]
+            ).blender_binary()
+            is not None,
             "comfyui": False,
             "ollama": False,
             "vision_model": False,
@@ -186,48 +217,10 @@ def create_app(data_dir=None, start_worker=False):
 
     @app.post("/api/projects/{project_id}/cad")
     def cad(project_id: str, data: CadRequest):
-        from .cad import ChairParameters, generate_cad
-        from pydantic import ValidationError
-
-        store.assert_revision(project_id, data.revision)
-        if not data.confirmed_template:
-            raise HTTPException(
-                422,
-                "Choisissez et confirmez le gabarit de construction avant de le générer.",
-            )
-        try:
-            parameters = ChairParameters.model_validate(data.parameters)
-        except ValidationError as error:
-            raise HTTPException(
-                422, "; ".join(e["msg"] for e in error.errors())
-            ) from None
-        cad_id = uuid.uuid4().hex
-        directory = store.root / "cad" / cad_id
-        try:
-            manifest = generate_cad(parameters, directory)
-            result = {
-                "id": cad_id,
-                "validated": False,
-                **manifest,
-                "urls": {
-                    name: f"/api/projects/{project_id}/cad/{cad_id}/files/{name}"
-                    for name in manifest["files"]
-                },
-            }
-            dimensions = {
-                k: str(v) for k, v in parameters.model_dump().items() if k != "template"
-            }
-            return present(
-                store.update(
-                    project_id, data.revision, {"cad": result, "dimensions": dimensions}
-                )
-            )
-        except ValueError as error:
-            shutil.rmtree(directory, ignore_errors=True)
-            raise HTTPException(422, str(error)) from None
-        except Exception:
-            shutil.rmtree(directory, ignore_errors=True)
-            raise
+        raise HTTPException(
+            410,
+            "Ce gabarit indépendant du croquis est retiré. Utilisez la forme contrôlée et /production.",
+        )
 
     def current_cad(project_id):
         project = store.project(project_id)
@@ -292,6 +285,13 @@ def create_app(data_dir=None, start_worker=False):
                 "Content-Disposition": 'attachment; filename="fabrication-sketch2cnc.zip"'
             },
         )
+
+    from .geometry_routes import register_geometry_routes
+
+    register_geometry_routes(app, store, present)
+    from .production_routes import register_production_routes
+
+    register_production_routes(app, store, present)
 
     return app
 

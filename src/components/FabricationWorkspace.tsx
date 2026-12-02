@@ -1,281 +1,270 @@
 import { lazy, Suspense, useState } from "react";
-import { Box, Check, Download, LoaderCircle, Ruler } from "lucide-react";
-import type { Dimensions } from "../data";
-import type { Project } from "../lib/api";
-
+import { ArrowRight, Check, Download, Ruler } from "lucide-react";
+import type { Project, ProductionSettings } from "../lib/api";
 const ModelViewer = lazy(() => import("./ModelViewer"));
 const fields = [
-  ["height", "Hauteur totale"],
-  ["width", "Largeur"],
-  ["depth", "Profondeur"],
-  ["thickness", "Épaisseur du panneau"],
-  ["seatHeight", "Hauteur d’assise"],
-  ["railWidth", "Largeur des montants"],
+  ["stock_width", "Largeur du panneau"],
+  ["stock_height", "Longueur du panneau"],
+  ["tool_diameter", "Diamètre de fraise"],
+  ["gap", "Espace entre pièces"],
+  ["plies", "Nombre de plis de la coque"],
 ] as const;
-const tooling = [
-  ["stockWidth", "Largeur du panneau"],
-  ["stockHeight", "Longueur du panneau"],
-  ["toolDiameter", "Diamètre de fraise"],
-  ["screwDiameter", "Diamètre de vis"],
-  ["clearance", "Jeu de passage des vis"],
-] as const;
-const example: Dimensions = {
-  height: "800",
-  width: "500",
-  depth: "450",
-  thickness: "18",
-  seatHeight: "450",
-  railWidth: "70",
-  stockWidth: "1220",
-  stockHeight: "2440",
-  toolDiameter: "6",
-  screwDiameter: "4",
-  clearance: "0.5",
-  assembly: "screws",
-};
-
 interface Props {
   project: Project;
   busy: boolean;
   saving?: boolean;
-  onExport?: () => void;
-  onDimensionsChange: (dimensions: Dimensions) => void;
-  onGenerate: (confirmed: boolean) => void;
+  onSettings: (settings: ProductionSettings) => void;
+  onGenerate: () => void;
   onValidate: () => void;
+  onSummary: () => void;
+  onRenders: () => void;
 }
-
 export function FabricationWorkspace({
   project,
   busy,
   saving = false,
-  onExport,
-  onDimensionsChange,
+  onSettings,
   onGenerate,
   onValidate,
+  onSummary,
+  onRenders,
 }: Props) {
-  const [confirmed, setConfirmed] = useState(Boolean(project.cad));
   const [checked, setChecked] = useState(false);
-  const dimensions = project.dimensions;
-  const cad = project.cad;
-  const activeTooling = tooling.filter(
-    ([key]) =>
-      dimensions.assembly !== "manual" ||
-      (key !== "screwDiameter" && key !== "clearance"),
+  const settings = project.production_settings ?? {};
+  const result = project.production;
+  const batch = project.jobs.find(
+    (j) => j.id === project.validated_variant_id && j.kind === "views",
+  );
+  const scene = project.jobs.find(
+    (j) =>
+      j.kind === "scene" &&
+      j.status === "succeeded" &&
+      j.parent_id === batch?.id &&
+      j.id === project.validated_scene_id,
   );
   const ready =
-    [...fields, ...activeTooling].every(
+    fields.every(
       ([key]) =>
-        dimensions[key] !== undefined &&
-        dimensions[key] !== "" &&
-        Number.isFinite(Number(dimensions[key])) &&
-        (key === "clearance"
-          ? Number(dimensions[key]) >= 0
-          : Number(dimensions[key]) > 0),
-    ) && Boolean(dimensions.assembly);
-  function input(key: keyof Dimensions, label: string) {
+        settings[key] !== undefined &&
+        settings[key] !== "" &&
+        Number(settings[key]) > 0,
+    ) &&
+    Number.isInteger(Number(settings.plies)) &&
+    Number(settings.plies) >= 2 &&
+    (settings.assembly_notes?.trim().length ?? 0) >= 12;
+  const update = (changes: Partial<ProductionSettings>) => {
+    setChecked(false);
+    onSettings({ ...settings, ...changes });
+  };
+  if (!project.geometry?.validated || !batch || !scene)
     return (
-      <label key={key} htmlFor={`dimension-${key}`}>
-        <span>{label}</span>
-        <span className="dimension-input">
-          <input
-            id={`dimension-${key}`}
-            type="number"
-            min={key === "clearance" ? 0 : 0.1}
-            step="any"
-            required
-            value={dimensions[key] ?? ""}
-            placeholder="À choisir"
-            disabled={busy}
-            onChange={(e) => {
-              setChecked(false);
-              onDimensionsChange({ ...dimensions, [key]: e.target.value });
-            }}
-          />
-          <span>mm</span>
-        </span>
-      </label>
+      <section className="canvas-panel empty-canvas">
+        <Ruler size={38} />
+        <h2>Terminer les vues du meuble</h2>
+        <p>
+          Contrôlez la forme, validez les quatre vues et créez la mise en
+          situation avant de préparer les pièces.
+        </p>
+        <button className="button button-primary" onClick={onRenders}>
+          Revenir aux rendus
+          <ArrowRight size={17} />
+        </button>
+      </section>
     );
-  }
   return (
     <div className="workbench fabrication-workbench">
       <div className="preview-column">
         <section className="canvas-panel fabrication-preview">
-          <div className="canvas-toolbar sketch-toolbar">
-            <span className="flex items-center gap-2">
-              <Box size={17} />
-              {cad
-                ? "Votre gabarit paramétrique"
-                : "Construire un premier modèle"}
-            </span>
+          <div className="canvas-toolbar">
+            Le modèle retenu · mêmes volumes que les quatre vues
           </div>
-          {cad ? (
-            <Suspense
-              fallback={
-                <div className="empty-canvas">Ouverture de l’aperçu 3D…</div>
-              }
+          <Suspense
+            fallback={<div className="empty-canvas">Ouverture du modèle…</div>}
+          >
+            <ModelViewer
+              key={project.geometry.id}
+              url={batch.model_url ?? project.geometry.urls["model.glb"]}
+            />
+          </Suspense>
+          <div className="model-downloads">
+            <a
+              className="button button-outline"
+              href={batch.model_url ?? project.geometry.urls["model.glb"]}
+              download="model.glb"
             >
-              <ModelViewer key={cad.id} url={cad.urls["chair.glb"]} />
-            </Suspense>
-          ) : (
-            <div className="empty-canvas">
-              <Box size={42} strokeWidth={1} />
-              <h2>De vos dimensions aux pièces</h2>
-              <p>
-                Choisissez le gabarit et vos paramètres pour voir le modèle 3D.
-              </p>
-            </div>
-          )}
-        </section>
-        {busy && (
-          <div className="job-status" role="status">
-            <LoaderCircle className="spin" size={18} />
-            <span>Construction du modèle et préparation des pièces…</span>
+              <Download size={16} />
+              Télécharger le GLB
+            </a>
+            {result && (
+              <a
+                className="button button-outline"
+                href={result.urls["model.step"]}
+                download="model.step"
+              >
+                STEP facetté
+              </a>
+            )}
           </div>
-        )}
-        {cad && (
+        </section>
+        {result && (
           <>
             <section className="cutting-preview">
-              <div>
-                <h2>Pièces sur le panneau</h2>
-                <small>Contours en rouge · perçages en bleu</small>
-              </div>
-              <img
-                src={cad.urls["cutting-preview.svg"]}
-                alt="Plan de placement des cinq pièces à découper sur le panneau choisi"
-              />
+              <h2>Pièces de votre meuble</h2>
+              {result.files
+                .filter(
+                  (f) =>
+                    f.startsWith("cutting-") &&
+                    f.endsWith(".svg") &&
+                    !f.includes("-preview"),
+                )
+                .map((f) => (
+                  <figure key={f}>
+                    <figcaption>
+                      Panneau {f.replace("cutting-", "").replace(".svg", "")} ·
+                      rouge : découpe
+                    </figcaption>
+                    <img
+                      src={
+                        result.urls[f.replace(".svg", "-preview.svg")] ??
+                        result.urls[f]
+                      }
+                      alt={`Placement des pièces sur le panneau ${f}`}
+                    />
+                  </figure>
+                ))}
             </section>
             <details className="technical-plan">
-              <summary>Voir le plan de contrôle et la nomenclature</summary>
+              <summary>Plan technique et dimensions de contrôle</summary>
               <img
-                src={cad.urls["technical-plan.svg"]}
-                alt="Plan coté de contrôle, vues face, profil, dessus et nomenclature"
+                src={result.urls["technical-plan.svg"]}
+                alt="Projections du même modèle avec dimensions de contrôle"
               />
             </details>
-            <div className="fabrication-note">
-              <Ruler size={18} />
-              <p>
-                STEP · GLB · SVG · DXF · paramètres JSON · plan de contrôle. Les
-                calques CUT et DRILL séparent découpe et perçage. La
-                compensation et les parcours restent à préparer en FAO.
-              </p>
-            </div>
+            <a
+              className="button button-outline"
+              href={result.urls["assembly-guide.html"]}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Lire le guide d’assemblage
+              <ArrowRight size={17} />
+            </a>
           </>
         )}
       </div>
       <aside className="inspector">
-        <h2>Préparer la fabrication</h2>
-        <label className="select-field" htmlFor="construction">
-          Gabarit de construction
-          <select
-            id="construction"
-            value={confirmed ? "panel-chair-v1" : ""}
-            disabled={busy}
-            onChange={(e) => {
-              setConfirmed(Boolean(e.target.value));
-              setChecked(false);
-            }}
-          >
-            <option value="">Choisir un gabarit</option>
-            <option value="panel-chair-v1">Chaise en panneaux droits</option>
-          </select>
-        </label>
+        <h2>Du modèle aux pièces</h2>
         <p className="body-note">
-          Ce gabarit de cinq pièces est indépendant de la coque courbe Atto.
-          Réglez ses proportions et son assemblage avant de le valider.
+          La coque est développée suivant son profil, puis découpée en plis à
+          lameller-coller. Les deux flancs restent des pièces planes. Vos choix
+          d’atelier s’appliquent à ce meuble.
         </p>
         <button
-          className="text-button example-button"
+          className="text-button"
           disabled={busy}
-          onClick={() => {
-            setChecked(false);
-            onDimensionsChange(example);
-          }}
+          onClick={() =>
+            update({
+              stock_width: 1220,
+              stock_height: 2440,
+              tool_diameter: 6,
+              gap: 15,
+              plies: 3,
+              bending: "laminated",
+              assembly_notes:
+                "Équerres démontables sous la coque ; positionnement et perçage sur gabarit après montage à blanc.",
+            })
+          }
         >
-          Charger des valeurs d’exemple
+          Charger un exemple d’atelier
         </button>
-        <form
-          className="dimensions-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (ready && confirmed) {
-              setChecked(false);
-              onGenerate(confirmed);
-            }
-          }}
-        >
-          {fields.map(([key, label]) => input(key, label))}
-          <details className="tooling-fields" open={!ready}>
-            <summary>Panneau, assemblage et outillage</summary>
-            <label className="select-field" htmlFor="assembly">
-              Principe d’assemblage
-              <select
-                id="assembly"
-                value={dimensions.assembly ?? ""}
-                disabled={busy}
-                onChange={(e) => {
-                  setChecked(false);
-                  onDimensionsChange({
-                    ...dimensions,
-                    assembly: e.target.value as Dimensions["assembly"],
-                  });
-                }}
-              >
-                <option value="">À choisir</option>
-                <option value="screws">Vissé · perçages sur les flancs</option>
-                <option value="manual">À définir · sans perçages</option>
-              </select>
+        <div className="dimensions-form">
+          {fields.map(([key, label]) => (
+            <label key={key} htmlFor={`production-${key}`}>
+              <span>{label}</span>
+              <span className="dimension-input">
+                <input
+                  id={`production-${key}`}
+                  type="number"
+                  step={key === "plies" ? 1 : "any"}
+                  min={key === "plies" ? 2 : 0.1}
+                  max={key === "plies" ? 20 : undefined}
+                  value={settings[key] ?? ""}
+                  disabled={busy}
+                  placeholder="À choisir"
+                  onChange={(e) => update({ [key]: e.target.value })}
+                />
+                <span>{key === "plies" ? "plis" : "mm"}</span>
+              </span>
             </label>
-            {activeTooling.map(([key, label]) => input(key, label))}
-            <p className="body-note">
-              Les avant-trous sur chants et la quincaillerie se préparent au
-              montage. Les trous de vis utilisent un outil de perçage dédié.
-            </p>
-          </details>
-          <button
-            className="button button-primary w-full"
-            type="submit"
-            disabled={!ready || !confirmed || busy || saving}
-          >
-            <Box size={17} />
-            {cad ? "Régénérer le modèle" : "Construire le modèle 3D"}
-          </button>
-        </form>
-        {cad && (
+          ))}
+        </div>
+        <p className="body-note">
+          Épaisseur de chaque pli :{" "}
+          {Number(settings.plies) > 0
+            ? (
+                project.geometry.spec.dimensions.shell_thickness /
+                Number(settings.plies)
+              ).toFixed(2)
+            : "—"}{" "}
+          mm. Cintrage sur moule à vérifier avec l’atelier.
+        </p>
+        <label className="section-label" htmlFor="assembly-notes">
+          Fixations et principe d’assemblage choisis
+        </label>
+        <textarea
+          id="assembly-notes"
+          rows={5}
+          value={settings.assembly_notes ?? ""}
+          maxLength={2000}
+          disabled={busy}
+          placeholder="Précisez les fixations, leur positionnement et la méthode de montage…"
+          onChange={(e) =>
+            update({ assembly_notes: e.target.value, bending: "laminated" })
+          }
+        />
+        <p className="body-note">
+          Les SVG/DXF contiennent les contours nominaux sans compensation. Les
+          perçages dont la position n’est pas définie ne sont pas ajoutés. Le
+          STEP conserve les facettes du modèle.
+        </p>
+        <button
+          className="button button-primary w-full"
+          disabled={!ready || busy || saving}
+          onClick={onGenerate}
+        >
+          {busy
+            ? "Préparation des pièces…"
+            : "Générer le dossier du même meuble"}
+        </button>
+        {result && (
           <div className="cad-validation">
             <label>
               <input
                 type="checkbox"
-                checked={checked || cad.validated}
-                disabled={busy || saving || cad.validated}
+                checked={checked || result.validated}
+                disabled={busy || result.validated}
                 onChange={(e) => setChecked(e.target.checked)}
               />
               <span>
-                J’ai contrôlé les dimensions, les pièces, le matériau et le
-                principe d’assemblage de ce gabarit.
+                J’ai contrôlé les pièces, les épaisseurs, le cintrage, les
+                contacts et les fixations dans le modèle et le plan.
               </span>
             </label>
-            {cad.validated ? (
-              <>
-                <p className="validation-status">
-                  <Check size={16} />
-                  Modèle contrôlé et retenu
-                </p>
-                <button
-                  className="button button-primary w-full"
-                  disabled={busy || saving}
-                  onClick={onExport}
-                >
-                  <Download size={17} />
-                  Télécharger le dossier
-                </button>
-              </>
+            {result.validated ? (
+              <button
+                className="button button-primary w-full"
+                onClick={onSummary}
+              >
+                Ouvrir la synthèse
+                <ArrowRight size={17} />
+              </button>
             ) : (
               <button
                 className="button button-outline w-full"
                 disabled={!checked || busy || saving}
                 onClick={onValidate}
               >
-                Valider le modèle et les pièces
+                Valider le dossier
                 <Check size={17} />
               </button>
             )}

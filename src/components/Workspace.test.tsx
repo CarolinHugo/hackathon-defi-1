@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { RenderWorkspace } from "./RenderWorkspace";
 import { FabricationWorkspace } from "./FabricationWorkspace";
+import { SketchWorkspace } from "./SketchWorkspace";
 import type { Job, Project } from "../lib/api";
 
 const asset = {
@@ -68,6 +69,41 @@ function job(
 }
 afterEach(cleanup);
 
+test("render stage is gated by explicit clean sketch validation", () => {
+  const callbacks = {
+    onImport: vi.fn(),
+    onContinue: vi.fn(),
+    onDrop: vi.fn(),
+    onCrop: vi.fn(),
+    onRectify: vi.fn(),
+    onGenerate: vi.fn(),
+    onIntentionChange: vi.fn(),
+    onValidateDrawing: vi.fn(),
+  };
+  const { rerender } = render(
+    <SketchWorkspace project={project} busy={false} {...callbacks} />,
+  );
+  expect(
+    (
+      screen.getByRole("button", {
+        name: "Passer aux rendus",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+  rerender(
+    <SketchWorkspace
+      project={{
+        ...project,
+        clean_validation: { asset, job_id: "clean", signature: "source" },
+      }}
+      busy={false}
+      {...callbacks}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Passer aux rendus" }));
+  expect(callbacks.onContinue).toHaveBeenCalledOnce();
+});
+
 test("lifestyle gallery only presents scenes from the currently validated furniture", () => {
   const { container } = render(
     <RenderWorkspace
@@ -75,6 +111,7 @@ test("lifestyle gallery only presents scenes from the currently validated furnit
         ...project,
         jobs: [
           job("scene-a", "scene", "render-a"),
+          job("scene-b", "scene", "render-b"),
           job("render-b", "render"),
           job("render-a", "render"),
         ],
@@ -89,32 +126,23 @@ test("lifestyle gallery only presents scenes from the currently validated furnit
       onShowSketch={vi.fn()}
     />,
   );
-  fireEvent.click(
-    screen.getByRole("button", { name: "En situation" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "En situation" }));
   expect(container.querySelector('img[src="/scene-a.png"]')).toBeNull();
-  expect(container.querySelector('img[src="/render-b.png"]')).not.toBeNull();
+  expect(container.querySelector('img[src="/scene-b.png"]')).not.toBeNull();
 });
 
-test("a manually assembled model can be built without screw measurements", () => {
+test("fabrication cannot substitute a template before the source views are validated", () => {
   render(
     <FabricationWorkspace
       project={project}
       busy={false}
-      onDimensionsChange={vi.fn()}
+      onSettings={vi.fn()}
       onGenerate={vi.fn()}
       onValidate={vi.fn()}
+      onSummary={vi.fn()}
+      onRenders={vi.fn()}
     />,
   );
-  fireEvent.change(
-    screen.getByRole("combobox", { name: "Gabarit de construction" }),
-    { target: { value: "panel-chair-v1" } },
-  );
-  expect(
-    (
-      screen.getByRole("button", {
-        name: "Construire le modèle 3D",
-      }) as HTMLButtonElement
-    ).disabled,
-  ).toBe(false);
+  expect(screen.getByText("Terminer les vues du meuble")).toBeTruthy();
+  expect(screen.queryByText("Chaise en panneaux droits")).toBeNull();
 });
