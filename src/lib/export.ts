@@ -1,5 +1,17 @@
-import type { Dimensions, Finish, Sketch, ViewMode } from "../data";
-import { hasCompleteDimensions } from "../data";
+import type { Dimensions } from "../data";
+
+export async function downloadArchive(url: string, filename: string) {
+  const response = await fetch(url);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(
+      typeof body?.detail === "string"
+        ? body.detail
+        : "Le téléchargement a échoué. Rechargez le projet puis réessayez.",
+    );
+  }
+  downloadBlob(await response.blob(), filename);
+}
 
 export function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -28,65 +40,4 @@ export function dimensionParameters(dimensions: Dimensions) {
     profondeur_mm: Number(dimensions.depth),
     epaisseur_panneau_mm: Number(dimensions.thickness),
   };
-}
-
-interface SelectionExport {
-  projectName: string;
-  finish: Finish;
-  sketch: Sketch;
-  intention: string;
-  view: ViewMode;
-  validated: boolean;
-  dimensions: Dimensions;
-}
-
-async function fetchImage(url: string) {
-  const response = await fetch(url);
-  if (!response.ok)
-    throw new Error("Une image de la sélection est indisponible.");
-  return new Uint8Array(await response.arrayBuffer());
-}
-
-export async function exportSelection(selection: SelectionExport) {
-  const { zipSync, strToU8 } = await import("fflate");
-  const [sketch, render] = await Promise.all([
-    fetchImage(selection.sketch.url),
-    fetchImage(selection.finish.image),
-  ]);
-  const metadata = {
-    version: 1,
-    projet: selection.projectName,
-    intention: selection.intention,
-    finition: selection.finish.name,
-    rendu_valide: selection.validated,
-    origine_rendus:
-      "Références de la chaise Atto fournies par Anthony pour le hackathon",
-    credits: "Visuels Atto © Anthony",
-    dimensions: hasCompleteDimensions(selection.dimensions)
-      ? dimensionParameters(selection.dimensions)
-      : null,
-  };
-  const extension = selection.finish.image.split(".").pop();
-  const imageExtensions: Record<string, string> = {
-    "image/jpeg": "jpg",
-    "image/png": "png",
-    "image/webp": "webp",
-  };
-  const sketchExtension = selection.sketch.file
-    ? imageExtensions[selection.sketch.file.type]
-    : "jpg";
-  const files: Record<string, Uint8Array> = {
-    [`croquis.${sketchExtension}`]: sketch,
-    [`reference-${selection.finish.id}.${extension}`]: render,
-    "projet.json": strToU8(JSON.stringify(metadata, null, 2)),
-  };
-  if (selection.view === "lifestyle")
-    files["reference-en-situation.jpg"] = await fetchImage(
-      "/assets/atto-lifestyle.jpg",
-    );
-  const archive = zipSync(files, { level: 0 });
-  downloadBlob(
-    new Blob([new Uint8Array(archive)], { type: "application/zip" }),
-    `${projectFilename(selection.projectName)}-selection.zip`,
-  );
 }

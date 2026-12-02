@@ -21,6 +21,14 @@ export interface Dimensions {
   width: string;
   depth: string;
   thickness: string;
+  seatHeight?: string;
+  railWidth?: string;
+  stockWidth?: string;
+  stockHeight?: string;
+  toolDiameter?: string;
+  screwDiameter?: string;
+  clearance?: string;
+  assembly?: "screws" | "manual" | "";
 }
 
 export const finishes: Finish[] = [
@@ -58,6 +66,7 @@ export const initialIntention =
 export function hasCompleteDimensions(dimensions: Dimensions) {
   return Object.values(dimensions).every(
     (value) =>
+      value !== undefined &&
       value.trim() !== "" &&
       Number.isFinite(Number(value)) &&
       Number(value) > 0,

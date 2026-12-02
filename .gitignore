@@ -3,3 +3,7 @@ dist/
 .vite/
 *.tsbuildinfo
 .DS_Store
+backend/.venv/
+backend/.pytest_cache/
+**/__pycache__/
+.local-data/

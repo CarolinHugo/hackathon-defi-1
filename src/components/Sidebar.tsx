@@ -90,7 +90,7 @@ export function Sidebar({
 
       <div className="sidebar-status">
         <span className="status-dot" />
-        Maquette interactive
+        Atelier local
       </div>
     </aside>
   );
