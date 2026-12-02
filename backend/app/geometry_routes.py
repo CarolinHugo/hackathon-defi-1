@@ -11,10 +11,38 @@ from .source_geometry import (
     write_geometry,
     build_source_model,
     validate_contacts,
+    geometry_fingerprint,
 )
+from .reconstruction import propose_reconstruction, quality_report
 
 
 def register_geometry_routes(app, store, present):
+    @app.post("/api/projects/{project_id}/geometry/fit")
+    def fit_geometry(project_id: str, data: GeometryRequest):
+        project = store.assert_revision(project_id, data.revision)
+        try:
+            spec = SourceGeometry.model_validate(data.spec)
+        except ValidationError as error:
+            raise HTTPException(
+                422, "; ".join(e["msg"] for e in error.errors())
+            ) from None
+        if (
+            not project["clean_validation"]
+            or spec.source_asset_id != project["clean_validation"]["asset"]["id"]
+        ):
+            raise HTTPException(
+                422,
+                "La proposition doit utiliser le croquis propre actuellement validé.",
+            )
+        result = propose_reconstruction(spec)
+        with store.lock:
+            store.assert_revision(project_id, data.revision)
+            return {
+                **result,
+                "base_revision": data.revision,
+                "base_fingerprint": geometry_fingerprint(spec),
+            }
+
     @app.post("/api/projects/{project_id}/geometry")
     def geometry(project_id: str, data: GeometryRequest):
         p = store.assert_revision(project_id, data.revision)
@@ -77,11 +105,14 @@ def register_geometry_routes(app, store, present):
                     "Contrôlez une géométrie correspondant au croquis propre actuel.",
                 )
             try:
-                validate_contacts(
-                    build_source_model(
-                        SourceGeometry.model_validate(p["geometry"]["spec"])
+                spec = SourceGeometry.model_validate(p["geometry"]["spec"])
+                model = build_source_model(spec)
+                validate_contacts(model)
+                quality = quality_report(spec, model)
+                if not quality["ready"]:
+                    raise ValueError(
+                        "Les dimensions calculées diffèrent des dimensions choisies. Contrôlez les plans et le profil avant validation."
                     )
-                )
             except ValueError as error:
                 raise HTTPException(422, str(error)) from None
             return present(

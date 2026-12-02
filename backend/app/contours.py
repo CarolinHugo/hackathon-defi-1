@@ -21,20 +21,6 @@ def _polygon(contour):
     return polygon
 
 
-def _quad(polygon, seat=False):
-    corners = cv2.boxPoints(
-        cv2.minAreaRect(np.asarray(polygon.exterior.coords[:-1], dtype=np.float32))
-    )
-    by_y = sorted(corners.tolist(), key=lambda p: p[1])
-    top = sorted(by_y[:2])
-    bottom = sorted(by_y[2:])
-    return (
-        [bottom[0], bottom[1], top[1], top[0]]
-        if seat
-        else [top[0], top[1], bottom[1], bottom[0]]
-    )
-
-
 def _path(skeleton, start, end):
     ys, xs = np.nonzero(skeleton)
     vertices = set(zip(xs.tolist(), ys.tolist()))
@@ -72,8 +58,8 @@ def _path(skeleton, start, end):
     return result
 
 
-def _seat_quad(polygon, seam):
-    """Circumscribe the drawn seat using its shared rear edge and side tangents."""
+def _outline_quad(polygon, seam):
+    """Circumscribe a drawn surface using its shared seam and side tangents."""
     hull = np.asarray(polygon.convex_hull.exterior.coords[:-1])
     left, right = np.asarray(seam[0]), np.asarray(seam[-1])
     axis = right - left
@@ -205,6 +191,12 @@ def _detect(image):
         hole = None
         if descendants:
             deepest = max(depth for _, depth in descendants)
+            if sum(depth == deepest for _, depth in descendants) > 1:
+                return {
+                    **result,
+                    "issue": "multiple_openings",
+                    "reason": "Plusieurs ouvertures sont visibles. La reconstruction actuelle accepte une seule ouverture dans le dossier.",
+                }
             hole_id = max(
                 (i for i, depth in descendants if depth == deepest),
                 key=lambda i: areas[i],
@@ -289,8 +281,8 @@ def _detect(image):
         if junction.geom_type != "LineString":
             return result
         junction_ends = sorted(list(junction.coords), key=lambda point: point[0])
-        back_quad = _quad(back)[:2] + [junction_ends[-1], junction_ends[0]]
-        seat_quad = _seat_quad(seat, junction_ends)
+        back_quad = _outline_quad(back, junction_ends)
+        seat_quad = _outline_quad(seat, junction_ends)
         profile_points = np.asarray(face.convex_hull.exterior.coords[:-1])
         front_point = max(
             (p for p in profile_points if p[1] >= profile_points[:, 1].max() - 3),
@@ -399,6 +391,8 @@ def grounded_traces(image):
     working = Image.new("RGB", (512, 512), "white")
     working.paste(resized, (pad_x, pad_y))
     result = _detect(working)
+    if result.get("issue") == "multiple_openings":
+        return result
     mirrored = False
     if not result["supported"]:
         result = _detect(ImageOps.mirror(working))

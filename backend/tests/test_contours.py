@@ -173,3 +173,29 @@ def test_all_three_actual_clean_proposals_preserve_the_dossier_opening():
         )
         assert model.parts[0].mesh.euler_number == 0
         assert all(part.mesh.is_volume for part in model.parts)
+
+
+def test_back_plane_does_not_displace_the_seat_by_rescaling_an_outside_outline():
+    from app.source_geometry import projective
+
+    proposal = grounded_traces(
+        Image.open(Path(__file__).parent / "fixtures/chair-clean.png")
+    )
+    traces = proposal["traces"]
+    rectified = projective(
+        traces["back_outline"], traces["back_quad"], [[0, 0], [1, 0], [1, 1], [0, 1]]
+    )
+    assert np.min(rectified) >= -0.01
+    assert np.max(rectified) <= 1.01
+
+
+def test_extra_visible_opening_is_not_silently_removed_from_reconstruction():
+    from PIL import ImageDraw
+
+    image = Image.open(Path(__file__).parent / "fixtures/chair-clean.png").convert(
+        "RGB"
+    )
+    ImageDraw.Draw(image).ellipse((267, 166, 292, 190), outline="black", width=3)
+    proposal = grounded_traces(image)
+    assert not proposal["supported"]
+    assert "ouverture" in proposal["reason"]
