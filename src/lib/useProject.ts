@@ -9,6 +9,7 @@ export function useProject(onError: (message: string) => void) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState("");
+  const [draftVersion, setDraftVersion] = useState(0);
   const committed = useRef<Project | null>(null);
   const pending = useRef<
     { key: number; projectId: string; epoch: number; changes: ProjectChanges }[]
@@ -34,6 +35,13 @@ export function useProject(onError: (message: string) => void) {
     setSaving(pending.current.some((item) => item.epoch === epoch.current));
   }
   function accept(p: Project) {
+    const previous = committed.current;
+    if (
+      previous?.id === p.id &&
+      JSON.stringify(previous.geometry_draft ?? previous.geometry?.spec) !==
+        JSON.stringify(p.geometry_draft ?? p.geometry?.spec)
+    )
+      setDraftVersion((version) => version + 1);
     committed.current = p;
     localStorage.setItem("sketch2cnc-project", p.id);
     setProjects((items) => [p, ...items.filter((item) => item.id !== p.id)]);
@@ -106,6 +114,10 @@ export function useProject(onError: (message: string) => void) {
         committed.current = await api<Project>(projectPath(current.id)).catch(
           () => current,
         );
+        // Discard the failed form snapshot, including edits made while saving.
+        // Its next mount must use the authoritative draft, not the new revision
+        // paired with stale values from before a conflict.
+        setDraftVersion((version) => version + 1);
       } finally {
         pending.current = pending.current.filter((item) => item.key !== key);
         publish();
@@ -215,6 +227,7 @@ export function useProject(onError: (message: string) => void) {
     loading,
     saving,
     failure,
+    draftVersion,
     patch,
     perform,
     query,

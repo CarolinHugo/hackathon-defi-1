@@ -196,7 +196,7 @@ export default function App() {
           project.clean_validation &&
           (shapeOpen || !project.geometry?.validated) ? (
             <ShapeWorkspace
-              key={project.clean_validation.asset.id}
+              key={`${project.clean_validation.asset.id}:${data.draftVersion}`}
               project={project}
               busy={busy}
               saving={data.saving}
