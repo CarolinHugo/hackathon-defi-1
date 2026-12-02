@@ -52,7 +52,7 @@ class Crop(Input):
 
 class JobRequest(Input):
     revision: int = Field(ge=0)
-    kind: Literal["render", "analysis"] = "render"
+    kind: Literal["render", "analysis", "scene"] = "render"
     seed: int | None = Field(default=None, ge=0, le=4294967295)
 
 

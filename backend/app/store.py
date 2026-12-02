@@ -155,6 +155,11 @@ class Store:
             project = self.assert_revision(project_id, data.revision)
             if not project["sketch"]:
                 raise HTTPException(422, "Importez un croquis avant de lancer une génération.")
+            parent = None
+            if data.kind == "scene":
+                if not project["validated_variant_id"]:
+                    raise HTTPException(422, "Validez un rendu studio avant de le mettre en situation.")
+                parent = self.job(project["validated_variant_id"])
             if any(j["status"] in ("queued", "running") and j["kind"] == data.kind for j in self.all_jobs(project_id)):
                 raise HTTPException(409, "Une opération de ce type est déjà en cours pour ce projet.")
             job = {
@@ -165,6 +170,8 @@ class Store:
                 "signature": signature(project["sketch"], project["settings"]),
                 "seed": data.seed if data.seed is not None else secrets.randbits(32),
                 "output": None, "result": None, "comfy_prompt_id": None,
+                "parent_id": parent["id"] if parent else None,
+                "source": parent["output"] if parent else None,
             }
             with self.connect() as db:
                 db.execute("INSERT INTO jobs VALUES (?,?,?)", (job["id"], project_id, json.dumps(job)))

@@ -8,6 +8,8 @@ dependencies = [
   "python-multipart>=0.0.20",
   "httpx>=0.28,<1",
   "pillow>=11,<13",
+  "build123d>=0.13.0",
+  "rembg[cpu]>=2.0.88",
 ]
 
 [dependency-groups]

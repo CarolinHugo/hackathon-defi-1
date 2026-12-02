@@ -9,7 +9,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
     "api": "uv run --directory backend uvicorn app.main:app --host 127.0.0.1 --port 8787",
-    "test": "uv run --directory backend pytest -q"
+    "test": "uv run --directory backend pytest -q",
+    "setup:models": "uv run --directory backend python -m app.setup_models"
   },
   "dependencies": {
     "@fontsource/dm-sans": "^5.3.0",

@@ -30,7 +30,7 @@ export interface Project {
 export interface Job {
   id: string;
   project_id: string;
-  kind: "render" | "analysis";
+  kind: "render" | "analysis" | "scene";
   status: "queued" | "running" | "succeeded" | "failed";
   phase: string;
   error: string | null;
@@ -42,6 +42,7 @@ export interface Job {
   started_at: number | null;
   finished_at: number | null;
   result: { description: string; points_a_verifier: string[]; cotes_lisibles: string[] } | null;
+  parent_id: string | null;
 }
 export type ProjectChanges = Partial<Pick<Project, "name" | "settings" | "dimensions" | "stage">>;
 

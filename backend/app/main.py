@@ -93,6 +93,9 @@ def create_app(data_dir=None, start_worker=False):
                     archive.write(store.asset_path(asset["id"]), name)
                 metadata = {"version": 2, "project": project, "validated_render": job, "credits": "Références Atto © Anthony, fournies pour le hackathon. Rendus générés localement avec DreamShaper 8, ControlNet et LCM."}
                 archive.writestr("projet.json", json.dumps(metadata, ensure_ascii=False, indent=2))
+                for scene in store.all_jobs(project_id):
+                    if scene["kind"] == "scene" and scene["status"] == "succeeded" and scene.get("parent_id") == job["id"]:
+                        archive.write(store.asset_path(scene["output"]["id"]), f"situations/{scene['id']}.png")
             return Response(buffer.getvalue(), media_type="application/zip", headers={"Content-Disposition": 'attachment; filename="selection-sketch2cnc.zip"'})
 
     @app.get("/api/health")

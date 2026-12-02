@@ -33,3 +33,5 @@ Les visuels de référence sont fournis par Anthony, © Anthony, avec son accord
 ### Serveur local
 
 Installer les dépendances avec `uv sync --directory backend`, puis lancer `pnpm api` dans un terminal et `pnpm dev` dans un autre. Ouvrir http://127.0.0.1:5173/. Le serveur API écoute uniquement sur 127.0.0.1:8787. `pnpm test` vérifie la persistance, les écritures concurrentes et les imports/recadrages.
+
+Les angles studio Face, Profil, Dessus et Perspective sont disponibles. Une vue absente du croquis reste une interprétation à contrôler. Pour une vue fidèle, recadrer le dessin correspondant. La mise en situation conserve les pixels de la chaise détourée au-dessus d’un décor ComfyUI. Installer une fois le petit modèle de détourage U2NetP avec `pnpm setup:models`, puis les générations s’exécutent en local.

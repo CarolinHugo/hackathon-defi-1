@@ -74,7 +74,7 @@ export default function App() {
           onCrop={(crop) => void action(() => data.perform("/crop", crop), "Cadrage enregistré.")}
           onContinue={() => void patch({ stage: "renders" })} />}
         {project.stage === "renders" && <RenderWorkspace project={project} busy={busy || data.saving} selectedId={selectedId} onSelect={setSelectedId}
-          onSettings={(settings) => void patch({ settings })} onGenerate={(kind) => void action(async () => { const job = await data.generate(kind); if (kind === "render") setSelectedId(job.id); })}
+          onSettings={(settings) => void patch({ settings })} onGenerate={(kind) => void action(async () => { const job = await data.generate(kind); if (kind !== "analysis") setSelectedId(job.id); })}
           onValidate={(job_id) => void action(() => data.perform("/validate", { job_id }), "Rendu validé et conservé dans le projet.")}
           onContinue={() => void patch({ stage: "fabrication" })} onShowSketch={() => void patch({ stage: "sketch" })} />}
         {project.stage === "fabrication" && <FabricationWorkspace dimensions={project.dimensions} onDimensionsChange={(dimensions) => void patch({ dimensions })} onExport={exportDimensions} />}

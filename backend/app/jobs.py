@@ -6,7 +6,7 @@ import time
 from PIL import Image
 
 from .comfy import ComfyClient
-from .images import control_image
+from .images import control_image, cutout, compose_scene
 from .vision import analyse
 
 logger = logging.getLogger(__name__)
@@ -53,6 +53,15 @@ class Worker:
                 progress(phase="Analyse du croquis avec Qwen")
                 result = analyse(image_path)
                 progress(status="succeeded", phase="Analyse terminée", result=result, finished_at=time.time())
+            elif job["kind"] == "scene":
+                progress(phase="Détourage local du rendu validé")
+                with Image.open(self.store.asset_path(job["source"]["id"])) as image:
+                    foreground = cutout(image)
+                content = self.comfy.generate(None, job["settings"], job["seed"], progress, self.stop)
+                progress(phase="Composition du meuble et du décor")
+                with Image.open(io.BytesIO(content)) as background:
+                    asset = self.store.save_image(compose_scene(foreground, background), "mise-en-situation.png")
+                progress(status="succeeded", phase="Mise en situation terminée", output=asset, finished_at=time.time())
             else:
                 with Image.open(image_path) as image:
                     content = control_image(image)
