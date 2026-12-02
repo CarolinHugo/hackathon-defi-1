@@ -14,3 +14,18 @@ puis en modèle 3D et en vecteurs de découpe CNC. Tout tourne en local, avec de
 
 1. Cliquer sur **Use this template** pour créer le repo de votre équipe
 2. Travailler en branches + Pull Requests, rien en direct sur `main`
+
+## Maquette du dashboard
+
+Prérequis de la maquette web, Node.js 24 et pnpm.
+
+```bash
+pnpm install
+pnpm dev
+```
+
+Ouvrir <http://127.0.0.1:5173>. `pnpm build` vérifie les types TypeScript et construit la version de production.
+
+Cette première maquette React permet d’importer un croquis, de comparer les références Atto, de choisir et valider une finition, puis d’exporter la sélection en ZIP. L’écran de fabrication permet de renseigner et télécharger des paramètres en JSON.
+
+Les visuels de référence sont fournis par Anthony, © Anthony, avec son accord pour le hackathon. La génération IA, la CAO et les exports CNC restent à raccorder. Les modifications de la maquette sont conservées pendant la session du navigateur.
