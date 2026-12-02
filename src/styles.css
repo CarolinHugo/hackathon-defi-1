@@ -1903,3 +1903,8 @@ input::placeholder {
 .drawing-variants .variant-list { display: flex; overflow-x: auto; gap: 12px; }
 .drawing-variants .variant-button { flex: 1 0 110px; }
 .drawing-variants .variant-image img { width: 100%; height: 100%; object-fit: contain; }
+.material-picker { border-top: 1px solid #dedfd6; padding-top: 20px; margin-top: 20px; }
+.material-picker h3 { font-size: 15px; font-weight: 600; }
+.color-field { display: flex; align-items: center; gap: 10px; font-size: 12px; flex-wrap: wrap; }
+.color-field input { border: 0; border-radius: 6px; height: 34px; width: 42px; background: none; }
+.color-field span { font-size: 11px; color: #777e72; }

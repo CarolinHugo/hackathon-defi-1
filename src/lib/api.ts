@@ -7,7 +7,15 @@ export interface Asset {
   width: number;
   height: number;
 }
+export interface Material {
+  wood: string;
+  finish: "natural" | "oiled" | "painted";
+  color: string;
+  roughness: number;
+  grain_scale: number;
+}
 export interface Settings {
+  material?: Material;
   finish: FinishId;
   intention: string;
   camera: "sketch" | "front" | "side" | "top" | "perspective";

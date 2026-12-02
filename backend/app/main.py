@@ -24,6 +24,7 @@ from .schemas import (
 )
 from .store import Store
 from .jobs import Worker
+from .materials import WOODS
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -43,6 +44,10 @@ def create_app(data_dir=None, start_worker=False):
 
     app = FastAPI(title="Sketch2CNC local", version="0.2.0", lifespan=lifespan)
     app.state.store = store
+
+    @app.get("/api/materials")
+    def materials():
+        return WOODS
 
     def present(project):
         return {**project, "jobs": store.all_jobs(project["id"])}

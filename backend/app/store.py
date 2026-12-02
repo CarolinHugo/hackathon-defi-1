@@ -19,6 +19,7 @@ def signature(sketch, settings):
     data = {
         "sketch": sketch["id"] if sketch else None,
         **{k: settings[k] for k in ("finish", "intention", "camera")},
+        "material": settings.get("material", Settings().material.model_dump()),
     }
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
@@ -51,6 +52,17 @@ class Store:
 
     @staticmethod
     def normalize(project):
+        if "material" not in project["settings"]:
+            legacy_color = {
+                "natural": "#e8d5a5",
+                "blue": "#91a5b8",
+                "clay": "#a34d37",
+            }.get(project["settings"].get("finish"), "#c4a06b")
+            project["settings"]["material"] = {
+                **Settings().material.model_dump(),
+                "finish": "painted",
+                "color": legacy_color,
+            }
         for key in ("corrected", "correction", "clean_validation", "geometry", "views"):
             project.setdefault(key, None)
         project.setdefault(

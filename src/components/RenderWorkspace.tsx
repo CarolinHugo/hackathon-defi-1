@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { MaterialPicker, materialLabel } from "./MaterialPicker";
 import {
   ArrowRight,
   Check,
@@ -57,7 +58,6 @@ export function RenderWorkspace({
       job.result &&
       job.sketch.id === project.sketch?.id,
   );
-  const finish = finishes.find((f) => f.id === project.settings.finish)!;
   const validated = Boolean(
     selected && project.validated_variant_id === selected.id,
   );
@@ -66,10 +66,10 @@ export function RenderWorkspace({
     selected?.kind === "render" &&
     selected.sketch.id ===
       (project.clean_validation?.asset ?? project.sketch)?.id &&
-    ["finish", "intention", "camera"].every(
+    ["finish", "intention", "camera", "material"].every(
       (key) =>
-        selected.settings[key as keyof Settings] ===
-        project.settings[key as keyof Settings],
+        JSON.stringify(selected.settings[key as keyof Settings]) ===
+        JSON.stringify(project.settings[key as keyof Settings]),
     );
 
   return (
@@ -141,7 +141,8 @@ export function RenderWorkspace({
             <figcaption className="canvas-caption">
               <span>
                 {selected
-                  ? finishes.find((f) => f.id === selected.settings.finish)
+                  ? materialLabel(selected.settings.material) ||
+                    finishes.find((f) => f.id === selected.settings.finish)
                       ?.name
                   : view === "scene" && studio
                     ? "Rendu validé"
@@ -202,8 +203,10 @@ export function RenderWorkspace({
                     )}
                   </span>
                   <span>
-                    {finishes.find((f) => f.id === job.settings.finish)?.name} ·{" "}
-                    {renders.length - i}
+                    {materialLabel(job.settings.material) ||
+                      finishes.find((f) => f.id === job.settings.finish)
+                        ?.name}{" "}
+                    · {renders.length - i}
                   </span>
                 </button>
               ))
@@ -224,35 +227,12 @@ export function RenderWorkspace({
         )}
         {view === "render" ? (
           <>
-            <section>
-              <h2>Matière & finition</h2>
-              <fieldset className="finish-options">
-                <legend className="sr-only">Choisir une finition</legend>
-                {finishes.map((variant) => (
-                  <label
-                    className={`finish-option ${finish.id === variant.id ? "is-selected" : ""}`}
-                    key={variant.id}
-                    title={variant.name}
-                  >
-                    <input
-                      type="radio"
-                      name="finish"
-                      checked={finish.id === variant.id}
-                      onChange={() =>
-                        onSettings({ ...project.settings, finish: variant.id })
-                      }
-                    />
-                    <span
-                      className={`finish-swatch finish-${variant.id}`}
-                      style={{ backgroundColor: variant.color }}
-                    />
-                    <span className="sr-only">{variant.name}</span>
-                  </label>
-                ))}
-              </fieldset>
-              <p className="finish-name">{finish.name}</p>
-              <p className="finish-description">{finish.description}</p>
-            </section>
+            <MaterialPicker
+              value={project.settings.material}
+              onChange={(material) =>
+                onSettings({ ...project.settings, material })
+              }
+            />
             <section className="intention-section">
               <label className="section-label" htmlFor="intention">
                 Votre intention

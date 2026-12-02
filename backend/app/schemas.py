@@ -1,6 +1,7 @@
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from .materials import Material
 
 
 class Input(BaseModel):
@@ -8,6 +9,7 @@ class Input(BaseModel):
 
 
 class Settings(Input):
+    material: Material = Field(default_factory=Material)
     finish: Literal["natural", "blue", "clay"] = "blue"
     intention: str = Field(
         default="Une assise légère, une coque continue et des courbes douces.",
