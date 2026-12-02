@@ -360,7 +360,9 @@ export function ShapeWorkspace({
                 <p className="body-note">
                   {currentFit.changes.length
                     ? `${currentFit.changes.length} repères d’appui ajustés · dimensions conservées.`
-                    : "Aucun ajustement nécessaire."}
+                    : currentFit.ready
+                      ? "Aucun ajustement nécessaire."
+                      : "Aucun ajustement automatique proposé. Corrigez les tracés manuellement."}
                 </p>
                 {currentFit.ready && (
                   <button

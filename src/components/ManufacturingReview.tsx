@@ -1,5 +1,6 @@
 import { AlertTriangle, Check, Download } from "lucide-react";
 import type { ProductionResult } from "../lib/api";
+import { isCurrentManufacturingReport } from "../lib/api";
 
 const number = (value: number) =>
   value.toLocaleString("fr-FR", { maximumFractionDigits: 2 });
@@ -17,10 +18,11 @@ export function ManufacturingReview({
 }: {
   production: ProductionResult;
 }) {
-  const report =
-    production.metadata?.manufacturing?.version === 2
-      ? production.metadata.manufacturing
-      : undefined;
+  const report = isCurrentManufacturingReport(
+    production.metadata?.manufacturing,
+  )
+    ? production.metadata.manufacturing
+    : undefined;
   return (
     <section
       className="canvas-panel manufacturing-review"
@@ -68,6 +70,32 @@ export function ManufacturingReview({
               ))}
             </ul>
           )}
+          <div className="preparation-status">
+            <h3>
+              {report.approval_ready
+                ? "Préparation documentée"
+                : "Préparation atelier à compléter"}
+            </h3>
+            {report.preparation.missing_workshop_fields.map((field) => (
+              <p key={field.key}>À renseigner : {field.label}.</p>
+            ))}
+            {report.preparation.unresolved_part_ids.length > 0 && (
+              <p>
+                Reprises à prévoir :{" "}
+                {report.preparation.unresolved_part_ids.join(", ")}.
+              </p>
+            )}
+            {report.preparation.corner_operations.map((operation) => (
+              <p key={operation.part_id}>
+                <strong>{operation.part_id} · Reprise manuelle prévue</strong> :{" "}
+                {operation.instructions}
+              </p>
+            ))}
+            <p className="body-note">
+              La préparation documente vos choix ; la vérification du procédé et
+              de la résistance reste à réaliser en atelier.
+            </p>
+          </div>
           <div className="stock-summary">
             {report.sheets.map((sheet) => (
               <p key={sheet.thickness_mm}>
@@ -122,6 +150,24 @@ export function ManufacturingReview({
         </p>
       )}
       <div className="manufacturing-downloads">
+        {production.urls["assembly-guide.pdf"] && (
+          <a
+            className="button button-outline"
+            href={production.urls["assembly-guide.pdf"]}
+            download="assembly-guide.pdf"
+          >
+            Notice de montage PDF
+          </a>
+        )}
+        {production.urls["machining-operations.csv"] && (
+          <a
+            className="button button-outline"
+            href={production.urls["machining-operations.csv"]}
+            download="machining-operations.csv"
+          >
+            Reprises CSV
+          </a>
+        )}
         {production.urls["technical-plan.pdf"] && (
           <a
             className="button button-outline"

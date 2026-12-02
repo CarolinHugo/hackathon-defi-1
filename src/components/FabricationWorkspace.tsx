@@ -1,7 +1,11 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import { ArrowRight, Check, Download, Ruler } from "lucide-react";
 import type { Project, ProductionSettings } from "../lib/api";
+import { isCurrentManufacturingReport } from "../lib/api";
 import { ManufacturingReview } from "./ManufacturingReview";
+import { CornerTreatmentEditor } from "./CornerTreatmentEditor";
+import { WorkshopChoices } from "./WorkshopChoices";
+import { demoProductionSettings } from "../lib/demo";
 const ModelViewer = lazy(() => import("./ModelViewer"));
 const fields = [
   ["stock_width", "Largeur du panneau"],
@@ -19,6 +23,7 @@ interface Props {
   onValidate: () => void;
   onSummary: () => void;
   onRenders: () => void;
+  onDraftChange?: (dirty: boolean) => void;
 }
 export function FabricationWorkspace({
   project,
@@ -29,7 +34,17 @@ export function FabricationWorkspace({
   onValidate,
   onSummary,
   onRenders,
+  onDraftChange,
 }: Props) {
+  const [cornerDirty, setCornerDirty] = useState(false);
+  const handleCornerDirty = useCallback(
+    (dirty: boolean) => {
+      setCornerDirty(dirty);
+      if (dirty) setCheckedProduction(null);
+      onDraftChange?.(dirty);
+    },
+    [onDraftChange],
+  );
   const [checkedProduction, setCheckedProduction] = useState<string | null>(
     null,
   );
@@ -37,8 +52,9 @@ export function FabricationWorkspace({
   const result = project.production;
   const checked = Boolean(result && checkedProduction === result.id);
   const reportReady =
-    result?.metadata?.manufacturing?.version === 2 &&
-    result.metadata.manufacturing.ready;
+    isCurrentManufacturingReport(result?.metadata?.manufacturing) &&
+    result.metadata.manufacturing.ready &&
+    result.metadata.manufacturing.approval_ready;
   const batch = project.jobs.find(
     (j) => j.id === project.validated_variant_id && j.kind === "views",
   );
@@ -119,6 +135,15 @@ export function FabricationWorkspace({
         {result && (
           <>
             <ManufacturingReview production={result} />
+            {result.metadata?.manufacturing && (
+              <CornerTreatmentEditor
+                key={result.id}
+                report={result.metadata.manufacturing}
+                disabled={busy || saving}
+                onDirtyChange={handleCornerDirty}
+                onSave={(corner_plan) => update({ corner_plan })}
+              />
+            )}
             <section className="cutting-preview">
               <h2>Pièces de votre meuble</h2>
               {result.files
@@ -173,19 +198,8 @@ export function FabricationWorkspace({
         </p>
         <button
           className="text-button"
-          disabled={busy}
-          onClick={() =>
-            update({
-              stock_width: 1220,
-              stock_height: 2440,
-              tool_diameter: 6,
-              gap: 15,
-              plies: 3,
-              bending: "laminated",
-              assembly_notes:
-                "Équerres démontables sous la coque ; positionnement et perçage sur gabarit après montage à blanc.",
-            })
-          }
+          disabled={busy || cornerDirty}
+          onClick={() => update(demoProductionSettings())}
         >
           Charger un exemple d’atelier
         </button>
@@ -201,7 +215,7 @@ export function FabricationWorkspace({
                   min={key === "plies" ? 2 : 0.1}
                   max={key === "plies" ? 20 : undefined}
                   value={settings[key] ?? ""}
-                  disabled={busy}
+                  disabled={busy || cornerDirty}
                   placeholder="À choisir"
                   onChange={(e) => update({ [key]: e.target.value })}
                 />
@@ -235,7 +249,7 @@ export function FabricationWorkspace({
           rows={5}
           value={settings.assembly_notes ?? ""}
           maxLength={2000}
-          disabled={busy}
+          disabled={busy || cornerDirty}
           placeholder="Précisez les fixations, leur positionnement et la méthode de montage…"
           onChange={(e) =>
             update({ assembly_notes: e.target.value, bending: "laminated" })
@@ -246,9 +260,14 @@ export function FabricationWorkspace({
           perçages dont la position n’est pas définie ne sont pas ajoutés. Le
           STEP conserve les facettes du modèle.
         </p>
+        <WorkshopChoices
+          value={settings.workshop ?? {}}
+          disabled={busy || cornerDirty}
+          onChange={(workshop) => update({ workshop })}
+        />
         <button
           className="button button-primary w-full"
-          disabled={!ready || busy || saving}
+          disabled={!ready || busy || saving || cornerDirty}
           onClick={onGenerate}
         >
           {busy
@@ -260,8 +279,8 @@ export function FabricationWorkspace({
             <label>
               <input
                 type="checkbox"
-                checked={checked || result.validated}
-                disabled={busy || saving || result.validated}
+                checked={!cornerDirty && (checked || result.validated)}
+                disabled={busy || saving || result.validated || cornerDirty}
                 onChange={(e) =>
                   setCheckedProduction(e.target.checked ? result.id : null)
                 }
@@ -275,6 +294,7 @@ export function FabricationWorkspace({
             {result.validated ? (
               <button
                 className="button button-primary w-full"
+                disabled={cornerDirty}
                 onClick={onSummary}
               >
                 Ouvrir la synthèse
@@ -283,7 +303,9 @@ export function FabricationWorkspace({
             ) : (
               <button
                 className="button button-outline w-full"
-                disabled={!checked || !reportReady || busy || saving}
+                disabled={
+                  !checked || !reportReady || busy || saving || cornerDirty
+                }
                 onClick={onValidate}
               >
                 Valider le dossier

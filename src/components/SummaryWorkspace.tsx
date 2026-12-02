@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { ArrowRight, Check, Download } from "lucide-react";
 import { materialLabel } from "./MaterialPicker";
 import type { Project } from "../lib/api";
+import { isCurrentManufacturingReport } from "../lib/api";
 const ModelViewer = lazy(() => import("./ModelViewer"));
 interface Props {
   project: Project;
@@ -23,7 +24,10 @@ export function SummaryWorkspace({ project, busy, onPackage, onStage }: Props) {
   const production = project.production;
   const report = production?.metadata?.manufacturing;
   const outdatedReport = Boolean(
-    report && (report.version !== 2 || !report.ready),
+    report &&
+    (!isCurrentManufacturingReport(report) ||
+      !report.ready ||
+      !report.approval_ready),
   );
   const ready = Boolean(
     batch &&

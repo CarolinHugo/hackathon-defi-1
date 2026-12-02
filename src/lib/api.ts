@@ -104,6 +104,26 @@ export interface ProductionSettings {
   plies?: number | string;
   bending?: "laminated";
   assembly_notes?: string;
+  workshop?: WorkshopPlan;
+  corner_plan?: CornerPlan;
+}
+export const MANUFACTURING_REPORT_VERSION = 3;
+export interface WorkshopPlan {
+  fasteners?: string;
+  fastener_positions?: string;
+  drilling?: string;
+  mold?: string;
+  adhesive?: string;
+  clamping?: string;
+  cure_hours?: number | string;
+  grain?: string;
+  example?: boolean;
+}
+export interface CornerPlan {
+  geometry_fingerprint: string;
+  cutting_fingerprint: string;
+  tool_diameter_mm: number;
+  operations: Record<string, { method: "manual_finish"; instructions: string }>;
 }
 export interface ProductionResult {
   id: string;
@@ -117,6 +137,22 @@ export interface ProductionResult {
 export interface ManufacturingReport {
   version: number;
   ready: boolean;
+  approval_ready: boolean;
+  geometry_fingerprint: string;
+  cutting_fingerprint: string;
+  preparation: {
+    status: "documented" | "incomplete";
+    missing_workshop_fields: { key: string; label: string }[];
+    unresolved_part_ids: string[];
+    corner_plan_matches: boolean;
+    corner_operations: {
+      part_id: string;
+      method: "manual_finish";
+      instructions: string;
+      deviation_mm: number;
+    }[];
+    workshop: WorkshopPlan;
+  };
   parts_count: number;
   tool_diameter_mm: number;
   gap_mm: number;
@@ -142,6 +178,14 @@ export interface ManufacturingReport {
     deviation_mm?: number;
   }[];
 }
+export const isCurrentManufacturingReport = (
+  report?: ManufacturingReport,
+): report is ManufacturingReport =>
+  Boolean(
+    report &&
+    report.version === MANUFACTURING_REPORT_VERSION &&
+    report.cutting_fingerprint,
+  );
 export interface Project {
   production_settings?: ProductionSettings;
   production?: ProductionResult | null;
