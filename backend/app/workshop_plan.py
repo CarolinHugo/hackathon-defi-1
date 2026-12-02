@@ -191,7 +191,6 @@ def guide_sections(data, parameters, report):
 
 
 def write_workshop_files(data, parameters, report, directory):
-    from reportlab import rl_config
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet
@@ -206,13 +205,12 @@ def write_workshop_files(data, parameters, report, directory):
         TableStyle,
     )
 
-    for name, file in [("Workshop", "Vera.ttf"), ("WorkshopBold", "VeraBd.ttf")]:
+    for name, file in [
+        ("WorkshopSans", "DejaVuSans.ttf"),
+        ("WorkshopSansBold", "DejaVuSans-Bold.ttf"),
+    ]:
         if name not in pdfmetrics.getRegisteredFontNames():
-            font = next(
-                Path(p) / file
-                for p in rl_config.TTFSearchPath
-                if (Path(p) / file).exists()
-            )
+            font = Path(__file__).parent / "fonts" / file
             pdfmetrics.registerFont(TTFont(name, str(font)))
     status = (
         "Préparation documentée - à vérifier en atelier"
@@ -250,9 +248,9 @@ def write_workshop_files(data, parameters, report, directory):
     styles = getSampleStyleSheet()
     for style in [styles[name] for name in ("BodyText", "Heading2", "Title")]:
         style.fontName = (
-            "WorkshopBold"
+            "WorkshopSansBold"
             if style.name.startswith(("Heading", "Title"))
-            else "Workshop"
+            else "WorkshopSans"
         )
         style.fontSize = 10 if style.name == "BodyText" else style.fontSize
         style.leading = max(style.leading, style.fontSize * 1.4)
@@ -279,7 +277,7 @@ def write_workshop_files(data, parameters, report, directory):
     table.setStyle(
         TableStyle(
             [
-                ("FONTNAME", (0, 0), (-1, -1), "Workshop"),
+                ("FONTNAME", (0, 0), (-1, -1), "WorkshopSans"),
                 ("FONTSIZE", (0, 0), (-1, -1), 9),
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#efe4d2")),
                 ("LINEBELOW", (0, 0), (-1, -1), 0.3, colors.HexColor("#bbb")),
@@ -293,7 +291,7 @@ def write_workshop_files(data, parameters, report, directory):
         story.extend([paragraph(title, "Heading2"), paragraph(text)])
 
     def footer(canvas, doc):
-        canvas.setFont("Workshop", 8)
+        canvas.setFont("WorkshopSans", 8)
         canvas.drawString(
             18 * mm, 12 * mm, f"Géométrie {fingerprint[:16]} - page {doc.page}"
         )

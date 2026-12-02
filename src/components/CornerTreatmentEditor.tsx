@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   isCurrentManufacturingReport,
   type CornerPlan,
@@ -9,11 +9,19 @@ export function CornerTreatmentEditor({
   report,
   disabled,
   onSave,
+  onDirtyChange,
 }: {
   report: ManufacturingReport;
   disabled: boolean;
   onSave: (plan: CornerPlan) => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
+  const saved = Object.fromEntries(
+    (report.preparation?.corner_operations ?? []).map((operation) => [
+      operation.part_id,
+      operation.instructions,
+    ]),
+  );
   const [instructions, setInstructions] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       (report.preparation?.corner_operations ?? []).map((operation) => [
@@ -22,6 +30,7 @@ export function CornerTreatmentEditor({
       ]),
     ),
   );
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   if (!isCurrentManufacturingReport(report)) return null;
   const warnings = report.issues.filter(
     (issue) => issue.severity === "warning" && issue.code === "internal_radius",
@@ -29,6 +38,10 @@ export function CornerTreatmentEditor({
   if (!warnings.length) return null;
   const complete = warnings.every(
     (issue) => (instructions[issue.part_id]?.trim().length ?? 0) >= 12,
+  );
+  const dirty = warnings.some(
+    (issue) =>
+      (instructions[issue.part_id] ?? "") !== (saved[issue.part_id] ?? ""),
   );
   return (
     <section
@@ -57,12 +70,20 @@ export function CornerTreatmentEditor({
             disabled={disabled}
             value={instructions[issue.part_id] ?? ""}
             placeholder="Outil de reprise, gabarit et contrôle du contour…"
-            onChange={(event) =>
-              setInstructions({
+            onChange={(event) => {
+              const next = {
                 ...instructions,
                 [issue.part_id]: event.target.value,
-              })
-            }
+              };
+              setInstructions(next);
+              onDirtyChange(
+                warnings.some(
+                  (warning) =>
+                    (next[warning.part_id] ?? "") !==
+                    (saved[warning.part_id] ?? ""),
+                ),
+              );
+            }}
           />
         </label>
       ))}
@@ -70,6 +91,12 @@ export function CornerTreatmentEditor({
         Ces choix concernent cette géométrie et cette fraise. Enregistrez toutes
         les reprises, puis régénérez le dossier pour les inclure dans la notice.
       </p>
+      {dirty && (
+        <p role="status">
+          Reprises modifiées, non enregistrées. Enregistrez-les ou annulez les
+          modifications avant de poursuivre.
+        </p>
+      )}
       <button
         className="button button-outline"
         disabled={!complete || disabled}
@@ -92,6 +119,18 @@ export function CornerTreatmentEditor({
       >
         Enregistrer les reprises prévues
       </button>
+      {dirty && (
+        <button
+          className="button button-outline"
+          disabled={disabled}
+          onClick={() => {
+            setInstructions(saved);
+            onDirtyChange(false);
+          }}
+        >
+          Annuler les modifications des reprises
+        </button>
+      )}
     </section>
   );
 }

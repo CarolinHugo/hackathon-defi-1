@@ -241,3 +241,18 @@ def test_api_confirmation_and_package_cannot_bypass_unresolved_preparation(tmp_p
         with ZipFile(io.BytesIO(response.content)) as archive:
             assert "fabrication/assembly-guide.pdf" in archive.namelist()
             assert "fabrication/machining-operations.csv" in archive.namelist()
+
+
+def test_assembly_pdf_keeps_diameter_and_direction_symbols(tmp_path):
+    write_geometry(spec(), tmp_path / "g")
+    first = generate_production(
+        tmp_path / "g/mesh.json", parameters(), tmp_path / "first"
+    )
+    chosen = reviewed_parameters(first["metadata"]["manufacturing"])
+    chosen.workshop.drilling = "Perçage ⌀6 mm → ⌀8 mm ; contrôler le gabarit."
+    generate_production(tmp_path / "g/mesh.json", chosen, tmp_path / "p")
+    text = "\n".join(
+        page.extract_text()
+        for page in PdfReader(tmp_path / "p/assembly-guide.pdf").pages
+    )
+    assert "⌀6" in text and "→" in text and "⌀8" in text

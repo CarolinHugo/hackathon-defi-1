@@ -9,6 +9,7 @@ import { FabricationWorkspace } from "./components/FabricationWorkspace";
 import { RenameDialog } from "./components/RenameDialog";
 import { useProject } from "./lib/useProject";
 import type { FitProposal } from "./lib/api";
+import type { Stage } from "./data";
 import { projectFilename, downloadArchive } from "./lib/export";
 
 interface Notice {
@@ -30,7 +31,28 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [shapeOpen, setShapeOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [fabricationDirty, setFabricationDirty] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!fabricationDirty) return;
+    const preventLeaving = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", preventLeaving);
+    return () => window.removeEventListener("beforeunload", preventLeaving);
+  }, [fabricationDirty]);
+
+  const leaveFabrication = (run: () => void) => {
+    if (fabricationDirty)
+      setNotice({
+        text: "Enregistrez ou annulez les modifications des reprises avant de quitter la fabrication.",
+        error: true,
+      });
+    else run();
+  };
+  const navigate = (stage: Stage) =>
+    leaveFabrication(() => void patch({ stage }));
 
   useEffect(() => {
     if (!notice) return;
@@ -104,8 +126,8 @@ export default function App() {
         sketch={sketch}
         renderValidated={Boolean(project.validated_variant_id)}
         sketchValidated={Boolean(project.clean_validation)}
-        onStageChange={(stage) => void patch({ stage })}
-        onImport={() => fileInput.current?.click()}
+        onStageChange={navigate}
+        onImport={() => leaveFabrication(() => fileInput.current?.click())}
         onRename={() => setRenameOpen(true)}
       />
       <main className="main-shell" id="workspace">
@@ -117,7 +139,7 @@ export default function App() {
             <select
               id="project-select"
               value={project.id}
-              disabled={busy || data.saving}
+              disabled={busy || data.saving || fabricationDirty}
               onChange={(e) => void action(() => data.select(e.target.value))}
             >
               {data.projects.map((p) => (
@@ -135,7 +157,7 @@ export default function App() {
             <button
               className="icon-button"
               aria-label="Nouveau projet"
-              disabled={busy || data.saving}
+              disabled={busy || data.saving || fabricationDirty}
               onClick={() => void action(data.create)}
             >
               <Plus size={19} />
@@ -143,7 +165,7 @@ export default function App() {
             <button
               className="button button-outline export-button"
               disabled={busy || data.saving}
-              onClick={() => void patch({ stage: "summary" })}
+              onClick={() => navigate("summary")}
             >
               <Upload size={18} />
               <span>Voir la synthèse</span>
@@ -276,6 +298,7 @@ export default function App() {
               project={project}
               busy={busy}
               saving={data.saving}
+              onDraftChange={setFabricationDirty}
               onSettings={(production_settings) =>
                 void patch({ production_settings })
               }
@@ -311,7 +334,7 @@ export default function App() {
                   "Dossier de production retenu.",
                 )
               }
-              onSummary={() => void patch({ stage: "summary" })}
+              onSummary={() => navigate("summary")}
               onRenders={() => void patch({ stage: "renders" })}
             />
           )}

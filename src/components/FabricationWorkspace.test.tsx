@@ -103,6 +103,61 @@ function callbacks() {
   };
 }
 
+test.each([false, true])(
+  "unsaved corner edits block approval and progression (validated %s)",
+  (validated) => {
+    const p = project(),
+      actions = { ...callbacks(), onDraftChange: vi.fn() };
+    p.production!.validated = validated;
+    const report = p.production!.metadata!.manufacturing!;
+    report.issues = [
+      {
+        severity: "warning",
+        code: "internal_radius",
+        part_id: "P01",
+        message: "P01 : écart 7 mm.",
+        deviation_mm: 7,
+      },
+    ];
+    report.preparation.corner_operations = [
+      {
+        part_id: "P01",
+        method: "manual_finish",
+        instructions:
+          "Reprise au ciseau sur gabarit et contrôle du contour nominal.",
+        deviation_mm: 7,
+      },
+    ];
+    render(<FabricationWorkspace project={p} {...actions} />);
+    if (!validated) fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Reprise manuelle · P01" }),
+      { target: { value: "" } },
+    );
+    expect(
+      screen.getByRole("button", {
+        name: validated ? "Ouvrir la synthèse" : "Valider le dossier",
+      }),
+    ).toHaveProperty("disabled", true);
+    expect(
+      screen.getByRole("button", { name: "Générer le dossier du même meuble" }),
+    ).toHaveProperty("disabled", true);
+    expect(actions.onDraftChange).toHaveBeenLastCalledWith(true);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Annuler les modifications des reprises",
+      }),
+    );
+    expect(
+      screen.getByRole("textbox", { name: "Reprise manuelle · P01" }),
+    ).toHaveProperty(
+      "value",
+      report.preparation.corner_operations[0].instructions,
+    );
+    expect(actions.onDraftChange).toHaveBeenLastCalledWith(false);
+  },
+);
+
 test("fabrication exposes the inventory and the PDF, SVG and DXF downloads", () => {
   render(<FabricationWorkspace project={project()} {...callbacks()} />);
   expect(
