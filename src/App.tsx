@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Plus, Upload, X } from "lucide-react";
 import { Sidebar } from "./components/Sidebar";
 import { RenderWorkspace } from "./components/RenderWorkspace";
+import { ShapeWorkspace } from "./components/ShapeWorkspace";
 import { SketchWorkspace } from "./components/SketchWorkspace";
 import { FabricationWorkspace } from "./components/FabricationWorkspace";
 import { RenameDialog } from "./components/RenameDialog";
@@ -24,6 +25,7 @@ export default function App() {
   const { project, patch } = data;
   const [renameOpen, setRenameOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [shapeOpen, setShapeOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -194,28 +196,59 @@ export default function App() {
               onContinue={() => void patch({ stage: "renders" })}
             />
           )}
-          {project.stage === "renders" && (
-            <RenderWorkspace
+          {project.stage === "renders" &&
+          project.clean_validation &&
+          (shapeOpen || !project.geometry?.validated) ? (
+            <ShapeWorkspace
+              key={project.clean_validation.asset.id}
               project={project}
-              busy={busy || data.saving}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
-              onSettings={(settings) => void patch({ settings })}
-              onGenerate={(kind) =>
-                void action(async () => {
-                  const job = await data.generate(kind);
-                  if (kind !== "analysis") setSelectedId(job.id);
-                })
-              }
-              onValidate={(job_id) =>
+              busy={busy}
+              saving={data.saving}
+              onPropose={() => void action(() => data.generate("trace"))}
+              onSaveDraft={(geometry_draft) => void patch({ geometry_draft })}
+              onBuild={(spec) =>
                 void action(
-                  () => data.perform("/validate", { job_id }),
-                  "Rendu validé et conservé dans le projet.",
+                  () => data.perform("/geometry", { spec }),
+                  "Forme calculée à partir des tracés.",
                 )
               }
-              onContinue={() => void patch({ stage: "fabrication" })}
-              onShowSketch={() => void patch({ stage: "sketch" })}
+              onValidate={() =>
+                void action(
+                  () =>
+                    data.perform("/geometry/validate", {
+                      geometry_id: project.geometry!.id,
+                    }),
+                  "Forme validée pour les vues et la fabrication.",
+                )
+              }
+              onContinue={() => setShapeOpen(false)}
+              onSketch={() => void patch({ stage: "sketch" })}
             />
+          ) : (
+            project.stage === "renders" && (
+              <RenderWorkspace
+                project={project}
+                busy={busy || data.saving}
+                selectedId={selectedId}
+                onSelect={setSelectedId}
+                onEditGeometry={() => setShapeOpen(true)}
+                onSettings={(settings) => void patch({ settings })}
+                onGenerate={(kind) =>
+                  void action(async () => {
+                    const job = await data.generate(kind);
+                    if (kind !== "analysis") setSelectedId(job.id);
+                  })
+                }
+                onValidate={(job_id) =>
+                  void action(
+                    () => data.perform("/validate", { job_id }),
+                    "Rendu validé et conservé dans le projet.",
+                  )
+                }
+                onContinue={() => void patch({ stage: "fabrication" })}
+                onShowSketch={() => void patch({ stage: "sketch" })}
+              />
+            )
           )}
           {project.stage === "fabrication" && (
             <FabricationWorkspace

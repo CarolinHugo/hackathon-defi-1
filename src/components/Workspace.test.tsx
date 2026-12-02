@@ -111,6 +111,7 @@ test("lifestyle gallery only presents scenes from the currently validated furnit
         ...project,
         jobs: [
           job("scene-a", "scene", "render-a"),
+          job("scene-b", "scene", "render-b"),
           job("render-b", "render"),
           job("render-a", "render"),
         ],
@@ -127,7 +128,7 @@ test("lifestyle gallery only presents scenes from the currently validated furnit
   );
   fireEvent.click(screen.getByRole("button", { name: "En situation" }));
   expect(container.querySelector('img[src="/scene-a.png"]')).toBeNull();
-  expect(container.querySelector('img[src="/render-b.png"]')).not.toBeNull();
+  expect(container.querySelector('img[src="/scene-b.png"]')).not.toBeNull();
 });
 
 test("a manually assembled model can be built without screw measurements", () => {

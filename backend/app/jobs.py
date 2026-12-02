@@ -7,7 +7,7 @@ from PIL import Image
 
 from .comfy import ComfyClient
 from .images import control_image, cutout, compose_scene
-from .vision import analyse
+from .vision import analyse, propose_traces
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +66,21 @@ class Worker:
                     result=result,
                     finished_at=time.time(),
                 )
+            elif job["kind"] == "trace":
+                progress(phase="Lecture des contours du dessin et des cotes avec Qwen")
+                result = propose_traces(image_path)
+                progress(
+                    status="succeeded",
+                    phase="Tracés proposés · contrôle humain requis",
+                    result=result,
+                    finished_at=time.time(),
+                )
+            elif job["kind"] == "views":
+                from .render_views import render_views
+                results = render_views(self.store.root / "geometry" / job["geometry"]["id"] / "mesh.json", job["settings"], progress, self.stop)
+                views = [{"key": key, "name": name, "asset": self.store.save_image(image, f"{key}.png")} for key, name, image in results]
+                progress(status="succeeded", phase="Quatre vues terminées · à contrôler", views=views,
+                         output=next(v["asset"] for v in views if v["key"] == "perspective"), finished_at=time.time())
             elif job["kind"] == "clean":
                 with Image.open(image_path) as image:
                     content = control_image(image)

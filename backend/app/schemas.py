@@ -40,8 +40,10 @@ class PatchProject(Input):
     name: str | None = Field(default=None, min_length=1, max_length=60)
     settings: Settings | None = None
     dimensions: dict[str, str] | None = None
-    stage: Literal["sketch", "renders", "fabrication"] | None = None
+    stage: Literal["sketch", "renders", "fabrication", "summary"] | None = None
     drawing_intention: str | None = Field(default=None, max_length=2000)
+    geometry_draft: dict | None = None
+    production_settings: dict | None = None
 
     @field_validator("name")
     @classmethod
@@ -61,7 +63,7 @@ class Crop(Input):
 
 class JobRequest(Input):
     revision: int = Field(ge=0)
-    kind: Literal["render", "analysis", "scene", "clean"] = "render"
+    kind: Literal["render", "analysis", "scene", "clean", "trace", "views"] = "render"
     seed: int | None = Field(default=None, ge=0, le=4294967295)
 
 
@@ -90,3 +92,13 @@ class DrawingValidation(Input):
     revision: int = Field(ge=0)
     job_id: str
     asset_id: str
+
+
+class GeometryRequest(Input):
+    revision: int = Field(ge=0)
+    spec: dict
+
+
+class GeometryValidation(Input):
+    revision: int = Field(ge=0)
+    geometry_id: str
