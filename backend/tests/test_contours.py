@@ -199,3 +199,48 @@ def test_extra_visible_opening_is_not_silently_removed_from_reconstruction():
     proposal = grounded_traces(image)
     assert not proposal["supported"]
     assert "ouverture" in proposal["reason"]
+
+
+def test_rounded_back_keeps_its_width_and_center_after_rectification():
+    from PIL import ImageOps
+    from shapely.geometry import LineString, Polygon
+    from app.source_geometry import projective
+
+    source = Image.open(Path(__file__).parent / "fixtures/chair-clean.png")
+    images = [source, source.resize((256, 256)), ImageOps.mirror(source)]
+    images += [
+        Image.open(Path(__file__).parent / "fixtures" / filename)
+        for filename in ["chair-clean-net.png", "chair-clean-affirmed.png"]
+    ]
+    for image in images:
+        proposal = grounded_traces(image)
+        assert proposal["supported"], proposal["reason"]
+        traces = proposal["traces"]
+        back = Polygon(
+            projective(
+                traces["back_outline"],
+                traces["back_quad"],
+                [[0, 1], [1, 1], [1, 0], [0, 0]],
+            )
+        )
+        # These drawings have a wide, centered back with rounded corners.
+        # A corner fillet must not turn it into a narrow diagonal wedge.
+        section = back.intersection(LineString([(-1, 0.9), (2, 0.9)]))
+        xmin, _, xmax, _ = section.bounds
+        assert xmax - xmin > 0.6
+        assert abs((xmin + xmax) / 2 - 0.5) < 0.12
+
+
+def test_small_second_opening_is_rejected_even_when_its_inner_contour_is_smaller():
+    from PIL import ImageDraw
+
+    for size in [8, 12, 18]:
+        image = Image.open(Path(__file__).parent / "fixtures/chair-clean.png").convert(
+            "RGB"
+        )
+        ImageDraw.Draw(image).ellipse(
+            (267, 166, 267 + size, 166 + size), outline="black", width=2
+        )
+        proposal = grounded_traces(image)
+        assert not proposal["supported"], f"second opening {size}px was discarded"
+        assert "ouverture" in proposal["reason"]
