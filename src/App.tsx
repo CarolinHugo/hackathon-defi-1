@@ -6,7 +6,7 @@ import { SketchWorkspace } from "./components/SketchWorkspace";
 import { FabricationWorkspace } from "./components/FabricationWorkspace";
 import { RenameDialog } from "./components/RenameDialog";
 import { useProject } from "./lib/useProject";
-import { projectFilename } from "./lib/export";
+import { projectFilename, downloadArchive } from "./lib/export";
 
 interface Notice {
   text: string;
@@ -137,12 +137,14 @@ export default function App() {
             <button
               className="button button-outline export-button"
               disabled={!project.validated_variant_id || busy || data.saving}
-              onClick={() => {
-                const link = document.createElement("a");
-                link.href = `/api/projects/${project.id}/export`;
-                link.download = `${projectFilename(project.name)}-selection.zip`;
-                link.click();
-              }}
+              onClick={() =>
+                void action(() =>
+                  downloadArchive(
+                    `/api/projects/${project.id}/export?expected_job_id=${project.validated_variant_id}`,
+                    `${projectFilename(project.name)}-selection.zip`,
+                  ),
+                )
+              }
             >
               <Upload size={18} />
               <span>Exporter la sélection</span>
@@ -203,6 +205,15 @@ export default function App() {
               key={project.id}
               project={project}
               busy={busy}
+              saving={data.saving}
+              onExport={() =>
+                void action(() =>
+                  downloadArchive(
+                    `/api/projects/${project.id}/cad/export?expected_cad_id=${project.cad!.id}`,
+                    `${projectFilename(project.name)}-fabrication.zip`,
+                  ),
+                )
+              }
               onDimensionsChange={(dimensions) => void patch({ dimensions })}
               onGenerate={(confirmed_template) =>
                 void action(() => {

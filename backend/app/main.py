@@ -111,12 +111,17 @@ def create_app(data_dir=None, start_worker=False):
         return present(store.validate(project_id, data))
 
     @app.get("/api/projects/{project_id}/export")
-    def export(project_id: str):
+    def export(project_id: str, expected_job_id: str):
         with store.lock:
             project = store.project(project_id)
             if not project["validated_variant_id"]:
                 raise HTTPException(
                     422, "Validez un rendu avant d’exporter la sélection."
+                )
+            if project["validated_variant_id"] != expected_job_id:
+                raise HTTPException(
+                    409,
+                    "Le rendu retenu a changé dans un autre onglet. Rechargez le projet avant d’exporter.",
                 )
             job = store.job(project["validated_variant_id"])
             buffer = io.BytesIO()
@@ -264,8 +269,13 @@ def create_app(data_dir=None, start_worker=False):
         )
 
     @app.get("/api/projects/{project_id}/cad/export")
-    def cad_export(project_id: str):
+    def cad_export(project_id: str, expected_cad_id: str):
         _, result = current_cad(project_id)
+        if result["id"] != expected_cad_id:
+            raise HTTPException(
+                409,
+                "Le modèle a changé dans un autre onglet. Rechargez le projet avant d’exporter.",
+            )
         if not result["validated"]:
             raise HTTPException(
                 422,

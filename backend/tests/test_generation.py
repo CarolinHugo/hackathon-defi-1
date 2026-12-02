@@ -131,7 +131,13 @@ def test_zip_contains_real_validated_image_and_snapshot(tmp_path):
         client.post(
             url + "/validate", json={"revision": p["revision"], "job_id": job["id"]}
         )
-        response = client.get(url + "/export")
+        assert (
+            client.get(
+                url + "/export", params={"expected_job_id": "stale-render"}
+            ).status_code
+            == 409
+        )
+        response = client.get(url + "/export", params={"expected_job_id": job["id"]})
         archive = zipfile.ZipFile(io.BytesIO(response.content))
         image = Image.open(io.BytesIO(archive.read("rendu-valide.png")))
         assert image.getpixel((10, 10)) == (0, 0, 255)

@@ -11,11 +11,12 @@ export function useProject(onError: (message: string) => void) {
   const [failure, setFailure] = useState("");
   const committed = useRef<Project | null>(null);
   const pending = useRef<
-    { key: number; projectId: string; changes: ProjectChanges }[]
+    { key: number; projectId: string; epoch: number; changes: ProjectChanges }[]
   >([]);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const sequence = useRef(0);
   const initialized = useRef(false);
+  const epoch = useRef(0);
   const errorHandler = useRef(onError);
   errorHandler.current = onError;
 
@@ -23,10 +24,14 @@ export function useProject(onError: (message: string) => void) {
     if (!committed.current) return;
     setProject(
       pending.current
-        .filter((item) => item.projectId === committed.current!.id)
+        .filter(
+          (item) =>
+            item.projectId === committed.current!.id &&
+            item.epoch === epoch.current,
+        )
         .reduce((p, item) => ({ ...p, ...item.changes }), committed.current),
     );
-    setSaving(pending.current.length > 0);
+    setSaving(pending.current.some((item) => item.epoch === epoch.current));
   }
   function accept(p: Project) {
     committed.current = p;
@@ -79,11 +84,13 @@ export function useProject(onError: (message: string) => void) {
   function patch(changes: ProjectChanges) {
     const key = ++sequence.current;
     const projectId = committed.current!.id;
-    pending.current.push({ key, projectId, changes });
+    const version = epoch.current;
+    pending.current.push({ key, projectId, epoch: version, changes });
     publish();
     const task = enqueue(async () => {
       const current = committed.current!;
       try {
+        if (version !== epoch.current) return;
         requireProject(projectId);
         const next = await api<Project>(projectPath(current.id), {
           method: "PATCH",
@@ -92,6 +99,7 @@ export function useProject(onError: (message: string) => void) {
         committed.current = next;
         setProjects((items) => items.map((p) => (p.id === next.id ? next : p)));
       } catch (error) {
+        epoch.current++;
         errorHandler.current(
           error instanceof Error ? error.message : "Sauvegarde impossible.",
         );
@@ -106,7 +114,11 @@ export function useProject(onError: (message: string) => void) {
     return task;
   }
 
-  function requireProject(id: string) {
+  function requireProject(id: string, version = epoch.current) {
+    if (version !== epoch.current)
+      throw new Error(
+        "Une sauvegarde a échoué. Vérifiez le projet avant de relancer cette opération.",
+      );
     if (committed.current?.id !== id)
       throw new Error(
         "Le projet actif a changé. Reprenez la modification dans le projet concerné.",
@@ -116,8 +128,9 @@ export function useProject(onError: (message: string) => void) {
 
   function perform(suffix: string, body: unknown) {
     const id = committed.current!.id;
+    const version = epoch.current;
     return enqueue(async () => {
-      const current = requireProject(id);
+      const current = requireProject(id, version);
       const next = await api<Project>(projectPath(current.id) + suffix, {
         method: "POST",
         body: JSON.stringify({
@@ -132,8 +145,9 @@ export function useProject(onError: (message: string) => void) {
 
   function upload(file: File) {
     const id = committed.current!.id;
+    const version = epoch.current;
     return enqueue(async () => {
-      const current = requireProject(id);
+      const current = requireProject(id, version);
       const form = new FormData();
       form.append("file", file);
       accept(
@@ -169,8 +183,9 @@ export function useProject(onError: (message: string) => void) {
   }
   function generate(kind: Job["kind"]) {
     const id = committed.current!.id;
+    const version = epoch.current;
     return enqueue(async () => {
-      const current = requireProject(id);
+      const current = requireProject(id, version);
       const job = await api<Job>(projectPath(current.id) + "/jobs", {
         method: "POST",
         body: JSON.stringify({ revision: current.revision, kind }),

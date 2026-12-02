@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { CSSProperties } from "react";
 import { ArrowRight, Crop, ImageUp, ScanLine } from "lucide-react";
 import type { Asset, Project } from "../lib/api";
 
@@ -74,7 +75,14 @@ export function SketchWorkspace({
         </div>
         <figure className="sketch-canvas">
           {preview ? (
-            <div className="crop-image-wrap">
+            <div
+              className="crop-image-wrap"
+              style={
+                {
+                  "--crop-aspect": preview.width / preview.height,
+                } as CSSProperties
+              }
+            >
               <img src={preview.url} alt="Croquis du projet" />
               {showCrop && (
                 <div

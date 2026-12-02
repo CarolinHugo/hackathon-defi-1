@@ -1853,3 +1853,38 @@ input::placeholder {
 .fabrication-workbench .fabrication-preview {
   height: auto;
 }
+/* Keep the bitmap and crop rectangle in the same coordinate system. */
+.sketch-panel {
+  height: auto;
+  flex: none;
+  min-height: 0;
+}
+.sketch-canvas {
+  flex: none;
+  min-height: 0;
+  padding: 20px;
+}
+.crop-image-wrap {
+  --crop-max-height: 480px;
+  width: min(100%, calc(var(--crop-max-height) * var(--crop-aspect)));
+  max-height: none;
+  flex: none;
+}
+.sketch-canvas .crop-image-wrap img {
+  width: 100%;
+  height: auto;
+  max-height: none;
+}
+.fabrication-workbench {
+  flex: none;
+  align-items: start;
+}
+.fabrication-workbench .fabrication-preview {
+  flex: none;
+  height: auto;
+}
+@media (max-width: 700px) {
+  .crop-image-wrap {
+    --crop-max-height: 320px;
+  }
+}

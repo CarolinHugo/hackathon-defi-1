@@ -76,6 +76,9 @@ def test_step_glb_and_cutting_files_can_be_reopened(tmp_path):
     assert dxf.header["$INSUNITS"] == 4
     assert not dxf.audit().has_errors
     assert len(list(dxf.modelspace())) > 20
+    arcs = list(dxf.modelspace().query('ARC[layer=="CUT"]'))
+    assert len(arcs) == 6
+    assert [arc.dxf.radius for arc in arcs] == pytest.approx([3] * 6)
     svg = ET.parse(tmp_path / "cutting.svg").getroot()
     assert svg.attrib["width"].endswith("mm")
     metadata = json.loads((tmp_path / "parameters.json").read_text())
@@ -121,9 +124,67 @@ def test_changing_dimensions_invalidates_previous_cad_and_validation(tmp_path):
             json={"revision": p["revision"], "cad_id": p["cad"]["id"]},
         ).json()
         assert p["cad"]["validated"] is True
-        assert client.get(url + "/cad/export").status_code == 200
+        assert (
+            client.get(
+                url + "/cad/export", params={"expected_cad_id": "stale-model"}
+            ).status_code
+            == 409
+        )
+        assert (
+            client.get(
+                url + "/cad/export", params={"expected_cad_id": p["cad"]["id"]}
+            ).status_code
+            == 200
+        )
         p = client.patch(
             url, json={"revision": p["revision"], "dimensions": {"height": "850"}}
         ).json()
         assert p["cad"] is None
         assert client.get(url + "/cad/export").status_code == 422
+
+
+def test_all_three_internal_side_corners_match_router_radius():
+    _, parts = build_chair(ChairParameters(**PARAMETERS))
+    side = next(p for p in parts if p.name == "side-left")
+    from build123d import GeomType
+
+    arcs = [
+        edge
+        for edge in side.flat.faces()[0].outer_wire().edges()
+        if edge.geom_type == GeomType.CIRCLE
+    ]
+    assert len(arcs) == 3
+    assert [edge.radius for edge in arcs] == pytest.approx([3, 3, 3])
+
+
+def test_overlapping_backrest_drills_are_rejected():
+    with pytest.raises(ValidationError, match="perçages"):
+        ChairParameters(**{**PARAMETERS, "height": 522})
+
+
+def test_screwed_side_has_five_distinct_drills():
+    _, parts = build_chair(ChairParameters(**PARAMETERS))
+    for side in parts[:2]:
+        assert len(side.flat.faces()[0].inner_wires()) == 5
+
+
+def test_manual_assembly_does_not_require_unused_screw_diameter():
+    parameters = ChairParameters(
+        **{**PARAMETERS, "assembly": "manual", "screwDiameter": 0, "clearance": 0}
+    )
+    _, parts = build_chair(parameters)
+    assert len(parts[0].flat.faces()[0].inner_wires()) == 0
+
+
+def test_front_control_view_includes_visible_brace():
+    from app.cad import technical_plan
+
+    parameters = ChairParameters(**PARAMETERS)
+    _, parts = build_chair(parameters)
+    root = ET.fromstring(technical_plan(parameters, parts))
+    rectangles = [
+        tuple(float(el.attrib[key]) for key in ("x", "y", "width", "height"))
+        for el in root.findall(".//{http://www.w3.org/2000/svg}rect")
+        if all(key in el.attrib for key in ("x", "y", "width", "height"))
+    ]
+    assert any(rect == pytest.approx((23.6, 118.6, 92.8, 10.4)) for rect in rectangles)

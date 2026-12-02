@@ -1,5 +1,18 @@
 import type { Dimensions } from "../data";
 
+export async function downloadArchive(url: string, filename: string) {
+  const response = await fetch(url);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(
+      typeof body?.detail === "string"
+        ? body.detail
+        : "Le téléchargement a échoué. Rechargez le projet puis réessayez.",
+    );
+  }
+  downloadBlob(await response.blob(), filename);
+}
+
 export function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

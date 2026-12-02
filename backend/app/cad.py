@@ -1,4 +1,5 @@
 import json
+import math
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,8 +36,8 @@ class ChairParameters(Input):
     thickness: float = Field(gt=0)
     seatHeight: float = Field(gt=0)
     railWidth: float = Field(gt=0)
-    screwDiameter: float = Field(gt=0)
-    clearance: float = Field(ge=0)
+    screwDiameter: float = Field(default=0, ge=0)
+    clearance: float = Field(default=0, ge=0)
     toolDiameter: float = Field(gt=0)
     stockWidth: float = Field(gt=0)
     stockHeight: float = Field(gt=0)
@@ -59,10 +60,23 @@ class ChairParameters(Input):
             raise ValueError(
                 "La fraise est trop grande pour les angles rentrants de ce gabarit."
             )
-        if self.screwDiameter + self.clearance >= t:
+        if self.assembly == "screws" and (
+            self.screwDiameter <= 0 or self.screwDiameter + self.clearance >= t
+        ):
             raise ValueError(
                 "Le diamètre de passage des vis doit être inférieur à l’épaisseur."
             )
+        if self.assembly == "screws":
+            positions = drill_positions(self)
+            diameter = self.screwDiameter + self.clearance
+            if any(
+                math.dist(a, b) <= diameter
+                for i, a in enumerate(positions)
+                for b in positions[i + 1 :]
+            ):
+                raise ValueError(
+                    "Les perçages se touchent ou se chevauchent. Augmentez l’espace entre leurs centres."
+                )
         return self
 
 
@@ -111,7 +125,12 @@ def build_chair(p: ChairParameters):
         p.railWidth,
     )
     profile = Polygon(*side_points(p), align=None)
-    corners = [v for v in profile.vertices() if abs(v.Y - (s - r)) < 1e-6]
+    corners = [
+        v
+        for v in profile.vertices()
+        if abs(v.Y - (s - r)) < 1e-6
+        or (abs(v.X - (d - r)) < 1e-6 and abs(v.Y - s) < 1e-6)
+    ]
     profile = fillet(corners, radius=p.toolDiameter / 2)
     for y, z in drill_positions(p):
         profile = profile - Pos(y, z) * Circle((p.screwDiameter + p.clearance) / 2)
@@ -193,6 +212,12 @@ def technical_plan(p, parts):
             rect(x + (w - t) * scale, y, t * scale, h * scale),
             rect(x + t * scale, y, (w - 2 * t) * scale, (h - s) * scale),
             rect(x + t * scale, y + (h - s) * scale, (w - 2 * t) * scale, t * scale),
+            rect(
+                x + t * scale,
+                y + (h - s + t) * scale,
+                (w - 2 * t) * scale,
+                (p.railWidth - t) * scale,
+            ),
         ]
     )
     x = 165

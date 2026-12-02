@@ -37,6 +37,8 @@ const example: Dimensions = {
 interface Props {
   project: Project;
   busy: boolean;
+  saving?: boolean;
+  onExport?: () => void;
   onDimensionsChange: (dimensions: Dimensions) => void;
   onGenerate: (confirmed: boolean) => void;
   onValidate: () => void;
@@ -45,6 +47,8 @@ interface Props {
 export function FabricationWorkspace({
   project,
   busy,
+  saving = false,
+  onExport,
   onDimensionsChange,
   onGenerate,
   onValidate,
@@ -53,8 +57,13 @@ export function FabricationWorkspace({
   const [checked, setChecked] = useState(false);
   const dimensions = project.dimensions;
   const cad = project.cad;
+  const activeTooling = tooling.filter(
+    ([key]) =>
+      dimensions.assembly !== "manual" ||
+      (key !== "screwDiameter" && key !== "clearance"),
+  );
   const ready =
-    [...fields, ...tooling].every(
+    [...fields, ...activeTooling].every(
       ([key]) =>
         dimensions[key] !== undefined &&
         dimensions[key] !== "" &&
@@ -216,7 +225,7 @@ export function FabricationWorkspace({
                 <option value="manual">À définir · sans perçages</option>
               </select>
             </label>
-            {tooling.map(([key, label]) => input(key, label))}
+            {activeTooling.map(([key, label]) => input(key, label))}
             <p className="body-note">
               Les avant-trous sur chants et la quincaillerie se préparent au
               montage. Les trous de vis utilisent un outil de perçage dédié.
@@ -225,7 +234,7 @@ export function FabricationWorkspace({
           <button
             className="button button-primary w-full"
             type="submit"
-            disabled={!ready || !confirmed || busy}
+            disabled={!ready || !confirmed || busy || saving}
           >
             <Box size={17} />
             {cad ? "Régénérer le modèle" : "Construire le modèle 3D"}
@@ -237,7 +246,7 @@ export function FabricationWorkspace({
               <input
                 type="checkbox"
                 checked={checked || cad.validated}
-                disabled={busy || cad.validated}
+                disabled={busy || saving || cad.validated}
                 onChange={(e) => setChecked(e.target.checked)}
               />
               <span>
@@ -251,19 +260,19 @@ export function FabricationWorkspace({
                   <Check size={16} />
                   Modèle contrôlé et retenu
                 </p>
-                <a
+                <button
                   className="button button-primary w-full"
-                  href={`/api/projects/${project.id}/cad/export`}
-                  download
+                  disabled={busy || saving}
+                  onClick={onExport}
                 >
                   <Download size={17} />
                   Télécharger le dossier
-                </a>
+                </button>
               </>
             ) : (
               <button
                 className="button button-outline w-full"
-                disabled={!checked || busy}
+                disabled={!checked || busy || saving}
                 onClick={onValidate}
               >
                 Valider le modèle et les pièces

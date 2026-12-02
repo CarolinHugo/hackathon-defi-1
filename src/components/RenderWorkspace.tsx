@@ -36,7 +36,13 @@ export function RenderWorkspace({
   const [zoom, setZoom] = useState(1);
   const [view, setView] = useState<"render" | "scene">("render");
   const jobs = project.jobs ?? [];
-  const renders = jobs.filter((job) => job.kind === view && job.output);
+  const renders = jobs.filter(
+    (job) =>
+      job.kind === view &&
+      job.output &&
+      (view === "render" || job.parent_id === project.validated_variant_id),
+  );
+  const studio = jobs.find((job) => job.id === project.validated_variant_id);
   const selected =
     renders.find((job) => job.id === selectedId) ??
     renders.find((job) => job.id === project.validated_variant_id) ??
@@ -104,14 +110,22 @@ export function RenderWorkspace({
           </div>
           <figure className="render-canvas">
             <div className="image-stage">
-              {selected?.output || project.sketch ? (
+              {selected?.output ||
+              (view === "scene" && studio?.output) ||
+              project.sketch ? (
                 <img
                   className="generated-photo"
-                  src={selected?.output?.url ?? project.sketch!.url}
+                  src={
+                    selected?.output?.url ??
+                    (view === "scene" ? studio?.output?.url : null) ??
+                    project.sketch!.url
+                  }
                   alt={
                     selected
                       ? "Rendu généré localement à partir du croquis"
-                      : "Croquis utilisé pour le prochain rendu"
+                      : view === "scene" && studio
+                        ? "Rendu validé à mettre en situation"
+                        : "Croquis utilisé pour le prochain rendu"
                   }
                   style={{ transform: `scale(${zoom})` }}
                 />
@@ -127,7 +141,9 @@ export function RenderWorkspace({
                 {selected
                   ? finishes.find((f) => f.id === selected.settings.finish)
                       ?.name
-                  : "Votre croquis"}
+                  : view === "scene" && studio
+                    ? "Rendu validé"
+                    : "Votre croquis"}
               </span>
               <span className="reference-credit">
                 {selected

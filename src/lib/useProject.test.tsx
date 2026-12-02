@@ -125,3 +125,51 @@ test("an edit made while switching projects cannot rename the new project", asyn
   expect(writes).toEqual([]);
   expect(onError).toHaveBeenCalled();
 });
+
+test("a revision conflict drops queued snapshots without overwriting another tab", async () => {
+  const conflict = deferred<Response>();
+  const remote = {
+    ...initial,
+    revision: 1,
+    settings: {
+      ...initial.settings,
+      finish: "clay" as const,
+      intention: "Autre onglet",
+    },
+  };
+  let patches = 0;
+  const onError = vi.fn();
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (init?.method === "PATCH") {
+      patches++;
+      if (patches === 1) return conflict.promise;
+      const body = JSON.parse(init.body as string);
+      return Response.json({ ...remote, settings: body.settings, revision: 2 });
+    }
+    return Response.json(url.endsWith("/projects") ? [initial] : remote);
+  });
+  const { result } = renderHook(() => useProject(onError));
+  await waitFor(() => expect(result.current.project?.id).toBe("chair"));
+  let first!: Promise<unknown>, second!: Promise<unknown>;
+  act(() => {
+    first = result.current.patch({
+      settings: { ...initial.settings, intention: "B" },
+    });
+  });
+  await waitFor(() => expect(patches).toBe(1));
+  act(() => {
+    second = result.current.patch({
+      settings: { ...initial.settings, intention: "BC" },
+    });
+  });
+  conflict.resolve(
+    Response.json({ detail: "Le projet a changé" }, { status: 409 }),
+  );
+  await act(async () => {
+    await Promise.all([first, second]);
+  });
+  expect(result.current.project?.settings.finish).toBe("clay");
+  expect(result.current.project?.settings.intention).toBe("Autre onglet");
+  expect(patches).toBe(1);
+  expect(onError).toHaveBeenCalled();
+});
