@@ -9,7 +9,7 @@ from xml.sax.saxutils import escape
 import ezdxf
 import numpy as np
 import trimesh
-from pydantic import Field
+from pydantic import Field, model_validator
 from shapely import affinity
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
@@ -26,12 +26,21 @@ class ProductionParameters(Input):
     plies: int = Field(ge=2, le=20)
     assembly_notes: str = Field(min_length=12, max_length=2000)
 
+    @model_validator(mode="after")
+    def cutter_fits_gap(self):
+        if self.gap < self.tool_diameter:
+            raise ValueError(
+                "L’espace entre pièces doit être au moins égal au diamètre de la fraise."
+            )
+        return self
+
 
 def place_parts(parts, parameters):
     margin = max(10, parameters.tool_diameter)
-    gap = max(parameters.gap, parameters.tool_diameter * 2)
+    gap = parameters.gap
     groups = {}
-    for part in parts:
+    for index, part in enumerate(parts, 1):
+        part = {**part, "part_id": f"P{index:02d}"}
         groups.setdefault(round(part["thickness_mm"], 4), []).append(part)
     placed = []
     for thickness, items in groups.items():
@@ -79,7 +88,7 @@ def vectors(placed, p, directory):
         label = f"{thickness:g}mm"
         doc = ezdxf.new("R2010")
         doc.units = 4
-        for layer, color in [("CUT", 1), ("STOCK", 8)]:
+        for layer, color in [("CUT", 1), ("STOCK", 8), ("LABELS", 7)]:
             doc.layers.new(layer, dxfattribs={"color": color})
         space = doc.modelspace()
         space.add_lwpolyline(
@@ -93,13 +102,28 @@ def vectors(placed, p, directory):
             dxfattribs={"layer": "STOCK"},
         )
         svg = [
-            f'<svg xmlns="http://www.w3.org/2000/svg" width="{p.stock_width}mm" height="{p.stock_height}mm" viewBox="0 0 {p.stock_width} {p.stock_height}"><title>Contours nominaux · panneau {label}</title><g id="STOCK" fill="none" stroke="#aaa" stroke-width="0.3"><rect width="{p.stock_width}" height="{p.stock_height}"/></g><g id="CUT" fill="none" stroke="#c33" stroke-width="0.3">'
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{p.stock_width}mm" height="{p.stock_height}mm" viewBox="0 0 {p.stock_width} {p.stock_height}"><title>Contours nominaux · panneau {label}</title><g id="STOCK" fill="none" stroke="#aaa" stroke-width="0.3"><rect width="{p.stock_width}" height="{p.stock_height}"/></g><g id="CUT" transform="translate(0 {p.stock_height}) scale(1 -1)" fill="none" stroke="#c33" stroke-width="0.3">'
         ]
+        labels = []
         for part in placed:
             if part["thickness_mm"] != thickness:
                 continue
             flat = part["flat"]
-            svg.append(f'<g id="{part["name"]}"><title>{escape(part["name"])}</title>')
+            svg.append(
+                f'<g id="{part["name"]}" data-part-id="{part["part_id"]}"><title>{part["part_id"]} · {escape(part["name"])}</title>'
+            )
+            anchor = flat.representative_point()
+            space.add_text(
+                part["part_id"],
+                dxfattribs={
+                    "layer": "LABELS",
+                    "height": 4,
+                    "insert": (anchor.x, anchor.y),
+                },
+            )
+            labels.append(
+                f'<text x="{anchor.x:.4f}" y="{p.stock_height - anchor.y:.4f}" font-family="sans-serif" font-size="16" fill="#27342d">{part["part_id"]}</text>'
+            )
             for ring in [flat.exterior, *flat.interiors]:
                 svg.append(f'<polygon points="{points(ring)}"/>')
                 space.add_lwpolyline(
@@ -110,9 +134,11 @@ def vectors(placed, p, directory):
         content = "\n".join(svg)
         (directory / f"cutting-{label}.svg").write_text(content)
         (directory / f"cutting-{label}-preview.svg").write_text(
-            content.replace('stroke-width="0.3"', 'stroke-width="1"').replace(
-                "<polygon ", '<polygon vector-effect="non-scaling-stroke" '
+            content.replace(
+                "</svg>", '<g id="LABELS">' + "".join(labels) + "</g></svg>"
             )
+            .replace('stroke-width="0.3"', 'stroke-width="1"')
+            .replace("<polygon ", '<polygon vector-effect="non-scaling-stroke" ')
         )
         doc.saveas(directory / f"cutting-{label}.dxf")
 
@@ -192,8 +218,6 @@ def generate_production(
     directory.mkdir(parents=True, exist_ok=True)
     data = json.loads(mesh_path.read_text())
     d = data["spec"]["dimensions"]
-    if parameters.tool_diameter >= min(d["frame_width"], d["shell_thickness"] * 3):
-        raise ValueError("La fraise est trop grande pour les pièces choisies.")
     from .source_geometry import SourceGeometry, build_source_model, validate_contacts
 
     validate_contacts(build_source_model(SourceGeometry.model_validate(data["spec"])))
@@ -239,6 +263,11 @@ def generate_production(
                 }
             )
     placed = place_parts(cutting_parts, parameters)
+    from .manufacturing import manufacturing_report, write_manufacturing_files
+
+    report = manufacturing_report(placed, parameters)
+    report["geometry_fingerprint"] = data["fingerprint"]
+    write_manufacturing_files(report, directory)
     vectors(placed, parameters, directory)
     shutil.copyfile(
         model_path or mesh_path.parent / "model.glb", directory / "model.glb"
@@ -275,6 +304,7 @@ def generate_production(
         "dimension_origin": "User-entered or explicitly adopted; no inferred sketch dimensions.",
         "parts": [
             {
+                "part_id": part["part_id"],
                 "name": part["name"],
                 "thickness_mm": part["thickness_mm"],
                 "ply_center_offset_mm": part["ply_center_offset_mm"],
@@ -283,6 +313,7 @@ def generate_production(
             for part in placed
         ],
         "profile_y_z_mm": data["profile_y_z_mm"],
+        "manufacturing": report,
         "limitations": [
             "STEP is a faceted solid of the same mesh, not a smooth NURBS model.",
             "Singly curved shell; each lamination ply is developed on its own centerline. Springback and glue thickness must be calibrated in the workshop.",
