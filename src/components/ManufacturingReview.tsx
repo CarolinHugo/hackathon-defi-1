@@ -17,7 +17,10 @@ export function ManufacturingReview({
 }: {
   production: ProductionResult;
 }) {
-  const report = production.metadata?.manufacturing;
+  const report =
+    production.metadata?.manufacturing?.version === 2
+      ? production.metadata.manufacturing
+      : undefined;
   return (
     <section
       className="canvas-panel manufacturing-review"

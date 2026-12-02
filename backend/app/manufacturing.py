@@ -3,7 +3,56 @@
 import csv
 import json
 
-from shapely.geometry import Polygon, box
+import numpy as np
+from shapely import maximum_inscribed_circle
+from shapely.geometry import LineString, Polygon, box
+from shapely.ops import unary_union
+
+
+def narrow_slot_span(hole, diameter):
+    """Find sustained opposed sides, rather than a local corner left by a tool."""
+    points = np.asarray(hole.simplify(1e-5, preserve_topology=True).exterior.coords)
+    segments = []
+    for a, b in zip(points[:-1], points[1:]):
+        length = np.linalg.norm(b - a)
+        if length > 1e-8:
+            segments.append((a, b, (b - a) / length, length))
+    medial = []
+    inside = hole.buffer(1e-6)
+    for i, (a, b, u, length) in enumerate(segments):
+        for j in range(i + 2, len(segments)):
+            if i == 0 and j == len(segments) - 1:
+                continue
+            c, d, v, _ = segments[j]
+            dot = u @ v
+            if dot > -0.985:
+                continue
+            lo, hi = sorted(((c - a) @ u, (d - a) @ u))
+            lo, hi = max(0, lo), min(length, hi)
+            if hi - lo < diameter * 0.05:
+                continue
+            centers = []
+            for t in (lo, (lo + hi) / 2, hi):
+                first = a + t * u
+                second = c + v * ((first - c) @ u / dot)
+                if np.linalg.norm(
+                    second - first
+                ) >= diameter - 1e-6 or not inside.covers(LineString([first, second])):
+                    break
+                centers.append((first + second) / 2)
+            if len(centers) == 3:
+                medial.append(LineString(centers))
+    if not medial:
+        return 0
+    padding = diameter * 0.02
+    corridors = unary_union([line.buffer(padding) for line in medial])
+    groups = [corridors] if corridors.geom_type == "Polygon" else list(corridors.geoms)
+    span = max(
+        float(np.hypot(p.bounds[2] - p.bounds[0], p.bounds[3] - p.bounds[1]))
+        - 2 * padding
+        for p in groups
+    )
+    return span if span >= diameter else 0
 
 
 def manufacturing_report(placed, parameters):
@@ -54,8 +103,12 @@ def manufacturing_report(placed, parameters):
             )
         inaccessible = False
         for index, ring in enumerate(flat.interiors, 1):
-            cavity = Polygon(ring).buffer(-radius)
-            if cavity.is_empty:
+            hole = Polygon(ring)
+            # GEOS can return a tiny inverted offset after a convex hole has
+            # vanished. Require a real circular-tool clearance witness first.
+            clearance = maximum_inscribed_circle(hole, tolerance=0.0001).length
+            cavity = hole.buffer(-radius)
+            if clearance < radius - 1e-6 or cavity.is_empty:
                 inaccessible = True
                 issue(
                     "blocker",
@@ -71,6 +124,16 @@ def manufacturing_report(placed, parameters):
                     part,
                     f"{label} : le passage de l’ouverture {index} est trop étroit pour cette fraise.",
                 )
+            else:
+                slot = narrow_slot_span(hole, parameters.tool_diameter)
+                if slot:
+                    inaccessible = True
+                    issue(
+                        "blocker",
+                        "narrow_hole_slot",
+                        part,
+                        f"{label} : un passage de l’ouverture {index} reste plus étroit que la fraise sur environ {slot:.2f} mm.",
+                    )
         if not inaccessible:
             # Closing the solid estimates the material left in inside corners
             # by a circular cutter. This is diagnostic; never alter CUT paths.
@@ -84,8 +147,8 @@ def manufacturing_report(placed, parameters):
                     f"{label} : rayons intérieurs à contrôler en FAO (écart estimé {deviation:.2f} mm).",
                     deviation_mm=round(deviation, 3),
                 )
-    for thickness in sorted({p["thickness_mm"] for p in placed}):
-        parts = [p for p in placed if p["thickness_mm"] == thickness]
+    for key in sorted({p["stock_key"] for p in placed}, key=float):
+        parts = [p for p in placed if p["stock_key"] == key]
         clearances = []
         for i, first in enumerate(parts):
             for second in parts[i + 1 :]:
@@ -100,7 +163,7 @@ def manufacturing_report(placed, parameters):
                     )
         sheets.append(
             {
-                "thickness_mm": thickness,
+                "thickness_mm": float(key),
                 "parts_count": len(parts),
                 "utilization_percent": round(
                     sum(p["flat"].area for p in parts) / stock.area * 100, 2
@@ -109,7 +172,7 @@ def manufacturing_report(placed, parameters):
             }
         )
     return {
-        "version": 1,
+        "version": 2,
         "ready": not any(i["severity"] == "blocker" for i in issues),
         "tool_diameter_mm": parameters.tool_diameter,
         "gap_mm": parameters.gap,

@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { FabricationWorkspace } from "./FabricationWorkspace";
+import { SummaryWorkspace } from "./SummaryWorkspace";
 import type { Project } from "../lib/api";
 
 vi.mock("./ModelViewer", () => ({ default: () => <div>Modèle</div> }));
@@ -49,7 +50,7 @@ function project(): Project {
       urls: Object.fromEntries(files.map((f) => [f, "/files/" + f])),
       metadata: {
         manufacturing: {
-          version: 1,
+          version: 2,
           ready: true,
           parts_count: 1,
           tool_diameter_mm: 6,
@@ -142,6 +143,64 @@ test("an older dossier must be regenerated to obtain the manufacturing report", 
   expect(
     screen.getByRole("button", { name: "Valider le dossier" }),
   ).toHaveProperty("disabled", true);
+});
+
+test("an obsolete report cannot authorize the dossier with current checks", () => {
+  const p = project();
+  p.production!.metadata!.manufacturing!.version = 1;
+  render(<FabricationWorkspace project={p} {...callbacks()} />);
+  expect(
+    screen.getByText(
+      /Régénérez le dossier pour obtenir les contrôles de découpe/,
+    ),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(
+    screen.getByRole("button", { name: "Valider le dossier" }),
+  ).toHaveProperty("disabled", true);
+});
+
+test("the summary sends an approved obsolete report back to fabrication", () => {
+  const p = project();
+  p.settings = {
+    finish: "natural",
+    camera: "sketch",
+    intention: "",
+    scene: "Pièce claire",
+  };
+  p.jobs[1].settings = p.settings;
+  p.jobs[1].output = {
+    id: "scene",
+    url: "/scene.png",
+    name: "Situation",
+    width: 10,
+    height: 10,
+  };
+  p.clean_validation = {
+    asset: p.jobs[1].output,
+    job_id: "clean",
+    signature: "clean",
+  };
+  p.production!.validated = true;
+  p.production!.metadata!.manufacturing!.version = 1;
+  const onStage = vi.fn();
+  render(
+    <SummaryWorkspace
+      project={p}
+      busy={false}
+      onStage={onStage}
+      onPackage={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByRole("button", {
+      name: "Télécharger le package de production",
+    }),
+  ).toHaveProperty("disabled", true);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Mettre à jour le dossier CNC" }),
+  );
+  expect(onStage).toHaveBeenCalledWith("fabrication");
 });
 
 test("a regenerated dossier cannot inherit the prior review checkbox", () => {

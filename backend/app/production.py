@@ -39,8 +39,11 @@ def place_parts(parts, parameters):
     gap = parameters.gap
     groups = {}
     for index, part in enumerate(parts, 1):
-        part = {**part, "part_id": f"P{index:02d}"}
-        groups.setdefault(round(part["thickness_mm"], 4), []).append(part)
+        # Share one nominal stock key through placement, checking and export.
+        # Remove arithmetic noise far below the mesh's micrometre precision.
+        key = f"{part['thickness_mm']:.12g}"
+        part = {**part, "part_id": f"P{index:02d}", "stock_key": key}
+        groups.setdefault(key, []).append(part)
     placed = []
     for thickness, items in groups.items():
         x = y = margin
@@ -64,7 +67,7 @@ def place_parts(parts, parameters):
                 x, y, row_height = margin, y + row_height + gap, 0
             if y + h > parameters.stock_height - margin:
                 raise ValueError(
-                    f"Le panneau de {thickness:g} mm est trop petit pour toutes ses pièces."
+                    f"Le panneau de {thickness} mm est trop petit pour toutes ses pièces."
                 )
             placed.append(
                 {
@@ -83,8 +86,8 @@ def points(ring):
 
 
 def vectors(placed, p, directory):
-    for thickness in sorted({part["thickness_mm"] for part in placed}):
-        label = f"{thickness:g}mm"
+    for key in sorted({part["stock_key"] for part in placed}, key=float):
+        label = f"{key}mm"
         doc = ezdxf.new("R2010")
         doc.units = 4
         for layer, color in [("CUT", 1), ("STOCK", 8), ("LABELS", 7)]:
@@ -105,7 +108,7 @@ def vectors(placed, p, directory):
         ]
         labels = []
         for part in placed:
-            if part["thickness_mm"] != thickness:
+            if part["stock_key"] != key:
                 continue
             flat = part["flat"]
             svg.append(
@@ -133,11 +136,7 @@ def vectors(placed, p, directory):
         content = "\n".join(svg)
         (directory / f"cutting-{label}.svg").write_text(content)
         bounds = np.asarray(
-            [
-                part["flat"].bounds
-                for part in placed
-                if part["thickness_mm"] == thickness
-            ]
+            [part["flat"].bounds for part in placed if part["stock_key"] == key]
         )
         padding = max(12, p.tool_diameter * 2)
         x0 = max(0, bounds[:, 0].min() - padding)
@@ -254,6 +253,7 @@ def generate_production(
         "parts": [
             {
                 "part_id": part["part_id"],
+                "stock_key": part["stock_key"],
                 "name": part["name"],
                 "thickness_mm": part["thickness_mm"],
                 "ply_center_offset_mm": part["ply_center_offset_mm"],

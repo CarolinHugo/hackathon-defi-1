@@ -37,7 +37,7 @@ export function FabricationWorkspace({
   const result = project.production;
   const checked = Boolean(result && checkedProduction === result.id);
   const reportReady =
-    result?.metadata?.manufacturing?.version === 1 &&
+    result?.metadata?.manufacturing?.version === 2 &&
     result.metadata.manufacturing.ready;
   const batch = project.jobs.find(
     (j) => j.id === project.validated_variant_id && j.kind === "views",

@@ -21,12 +21,17 @@ export function SummaryWorkspace({ project, busy, onPackage, onStage }: Props) {
       j.id === project.validated_scene_id,
   );
   const production = project.production;
+  const report = production?.metadata?.manufacturing;
+  const outdatedReport = Boolean(
+    report && (report.version !== 2 || !report.ready),
+  );
   const ready = Boolean(
     batch &&
     scenes.length &&
     project.geometry?.validated &&
     !project.geometry.dirty &&
     production?.validated &&
+    !outdatedReport &&
     production.geometry_id === project.geometry.id &&
     production.batch_id === batch.id,
   );
@@ -68,7 +73,9 @@ export function SummaryWorkspace({ project, busy, onPackage, onStage }: Props) {
               )
             }
           >
-            Continuer le projet
+            {outdatedReport
+              ? "Mettre à jour le dossier CNC"
+              : "Continuer le projet"}
             <ArrowRight size={17} />
           </button>
         </div>
