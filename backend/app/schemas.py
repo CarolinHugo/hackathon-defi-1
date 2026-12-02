@@ -9,9 +9,15 @@ class Input(BaseModel):
 
 class Settings(Input):
     finish: Literal["natural", "blue", "clay"] = "blue"
-    intention: str = Field(default="Une assise légère, une coque continue et des courbes douces.", max_length=2000)
+    intention: str = Field(
+        default="Une assise légère, une coque continue et des courbes douces.",
+        max_length=2000,
+    )
     camera: Literal["sketch", "front", "side", "top", "perspective"] = "sketch"
-    scene: str = Field(default="Un intérieur lumineux, murs clairs, parquet en chêne, lumière naturelle.", max_length=1000)
+    scene: str = Field(
+        default="Un intérieur lumineux, murs clairs, parquet en chêne, lumière naturelle.",
+        max_length=1000,
+    )
 
 
 class CreateProject(Input):
@@ -59,3 +65,14 @@ class JobRequest(Input):
 class Validation(Input):
     revision: int = Field(ge=0)
     job_id: str
+
+
+class CadRequest(Input):
+    revision: int = Field(ge=0)
+    confirmed_template: bool
+    parameters: dict
+
+
+class CadValidation(Input):
+    revision: int = Field(ge=0)
+    cad_id: str

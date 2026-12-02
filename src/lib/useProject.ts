@@ -18,7 +18,12 @@ export function useProject(onError: (message: string) => void) {
 
   function publish() {
     if (!committed.current) return;
-    setProject(pending.current.reduce((p, item) => ({ ...p, ...item.changes }), committed.current));
+    setProject(
+      pending.current.reduce(
+        (p, item) => ({ ...p, ...item.changes }),
+        committed.current,
+      ),
+    );
     setSaving(pending.current.length > 0);
   }
   function accept(p: Project) {
@@ -33,17 +38,33 @@ export function useProject(onError: (message: string) => void) {
     setFailure("");
     try {
       let items = await api<Project[]>("/projects");
-      if (!items.length) items = [await api<Project>("/projects", {
-        method: "POST", body: JSON.stringify({ name: "Chaise Atto", template: "atto" }),
-      })];
+      if (!items.length)
+        items = [
+          await api<Project>("/projects", {
+            method: "POST",
+            body: JSON.stringify({ name: "Chaise Atto", template: "atto" }),
+          }),
+        ];
       setProjects(items);
-      accept(items.find((p) => p.id === localStorage.getItem("sketch2cnc-project")) ?? items[0]);
+      accept(
+        items.find(
+          (p) => p.id === localStorage.getItem("sketch2cnc-project"),
+        ) ?? items[0],
+      );
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : "Le serveur local est indisponible.");
-    } finally { setLoading(false); }
+      setFailure(
+        error instanceof Error
+          ? error.message
+          : "Le serveur local est indisponible.",
+      );
+    } finally {
+      setLoading(false);
+    }
   }
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    void load();
+  }, []);
 
   function patch(changes: ProjectChanges) {
     const key = ++sequence.current;
@@ -53,13 +74,18 @@ export function useProject(onError: (message: string) => void) {
       const current = committed.current!;
       try {
         const next = await api<Project>(projectPath(current.id), {
-          method: "PATCH", body: JSON.stringify({ revision: current.revision, ...changes }),
+          method: "PATCH",
+          body: JSON.stringify({ revision: current.revision, ...changes }),
         });
         committed.current = next;
-        setProjects((items) => items.map((p) => p.id === next.id ? next : p));
+        setProjects((items) => items.map((p) => (p.id === next.id ? next : p)));
       } catch (error) {
-        errorHandler.current(error instanceof Error ? error.message : "Sauvegarde impossible.");
-        committed.current = await api<Project>(projectPath(current.id)).catch(() => current);
+        errorHandler.current(
+          error instanceof Error ? error.message : "Sauvegarde impossible.",
+        );
+        committed.current = await api<Project>(projectPath(current.id)).catch(
+          () => current,
+        );
       } finally {
         pending.current = pending.current.filter((item) => item.key !== key);
         publish();
@@ -73,7 +99,8 @@ export function useProject(onError: (message: string) => void) {
     await queue.current;
     const current = committed.current!;
     const next = await api<Project>(projectPath(current.id) + suffix, {
-      method: "POST", body: JSON.stringify({ revision: current.revision, ...(body as object) }),
+      method: "POST",
+      body: JSON.stringify({ revision: current.revision, ...(body as object) }),
     });
     accept(next);
     return next;
@@ -84,7 +111,12 @@ export function useProject(onError: (message: string) => void) {
     const current = committed.current!;
     const form = new FormData();
     form.append("file", file);
-    accept(await api<Project>(`${projectPath(current.id)}/sketch?revision=${current.revision}`, { method: "POST", body: form }));
+    accept(
+      await api<Project>(
+        `${projectPath(current.id)}/sketch?revision=${current.revision}`,
+        { method: "POST", body: form },
+      ),
+    );
   }
 
   async function select(id: string) {
@@ -93,23 +125,47 @@ export function useProject(onError: (message: string) => void) {
   }
   async function create() {
     await queue.current;
-    accept(await api<Project>("/projects", { method: "POST", body: JSON.stringify({ name: "Nouveau meuble" }) }));
+    accept(
+      await api<Project>("/projects", {
+        method: "POST",
+        body: JSON.stringify({ name: "Nouveau meuble" }),
+      }),
+    );
   }
   async function refresh() {
     await queue.current;
     const current = committed.current;
     if (!current) return;
     const next = await api<Project>(projectPath(current.id));
-    if (committed.current?.id === next.id && next.revision >= committed.current.revision) accept(next);
+    if (
+      committed.current?.id === next.id &&
+      next.revision >= committed.current.revision
+    )
+      accept(next);
   }
   async function generate(kind: Job["kind"]) {
     await queue.current;
     const current = committed.current!;
     const job = await api<Job>(projectPath(current.id) + "/jobs", {
-      method: "POST", body: JSON.stringify({ revision: current.revision, kind }),
+      method: "POST",
+      body: JSON.stringify({ revision: current.revision, kind }),
     });
     await refresh();
     return job;
   }
-  return { project, projects, loading, saving, failure, patch, perform, upload, select, create, refresh, generate, retry: load };
+  return {
+    project,
+    projects,
+    loading,
+    saving,
+    failure,
+    patch,
+    perform,
+    upload,
+    select,
+    create,
+    refresh,
+    generate,
+    retry: load,
+  };
 }

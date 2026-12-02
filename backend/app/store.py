@@ -15,7 +15,10 @@ from .schemas import Settings
 
 
 def signature(sketch, settings):
-    data = {"sketch": sketch["id"] if sketch else None, **{k: settings[k] for k in ("finish", "intention", "camera")}}
+    data = {
+        "sketch": sketch["id"] if sketch else None,
+        **{k: settings[k] for k in ("finish", "intention", "camera")},
+    }
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
@@ -38,51 +41,82 @@ class Store:
 
     def project(self, project_id):
         with self.connect() as db:
-            row = db.execute("SELECT data FROM projects WHERE id=?", (project_id,)).fetchone()
+            row = db.execute(
+                "SELECT data FROM projects WHERE id=?", (project_id,)
+            ).fetchone()
         if not row:
             raise HTTPException(404, "Projet introuvable.")
         return json.loads(row[0])
 
     def projects(self):
         with self.connect() as db:
-            return sorted([json.loads(r[0]) for r in db.execute("SELECT data FROM projects")], key=lambda p: p["updated_at"], reverse=True)
+            return sorted(
+                [json.loads(r[0]) for r in db.execute("SELECT data FROM projects")],
+                key=lambda p: p["updated_at"],
+                reverse=True,
+            )
 
     def create(self, name):
         project = {
-            "id": uuid.uuid4().hex, "name": name, "revision": 0,
-            "created_at": time.time(), "updated_at": time.time(),
-            "settings": Settings().model_dump(), "stage": "sketch",
+            "id": uuid.uuid4().hex,
+            "name": name,
+            "revision": 0,
+            "created_at": time.time(),
+            "updated_at": time.time(),
+            "settings": Settings().model_dump(),
+            "stage": "sketch",
             "dimensions": {"height": "", "width": "", "depth": "", "thickness": ""},
-            "original": None, "sketch": None, "crop": None,
-            "validated_variant_id": None, "cad": None,
+            "original": None,
+            "sketch": None,
+            "crop": None,
+            "validated_variant_id": None,
+            "cad": None,
         }
         with self.connect() as db:
-            db.execute("INSERT INTO projects VALUES (?,?)", (project["id"], json.dumps(project)))
+            db.execute(
+                "INSERT INTO projects VALUES (?,?)",
+                (project["id"], json.dumps(project)),
+            )
         return project
 
     def update(self, project_id, revision, changes):
         with self.lock, self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT data FROM projects WHERE id=?", (project_id,)).fetchone()
+            row = db.execute(
+                "SELECT data FROM projects WHERE id=?", (project_id,)
+            ).fetchone()
             if not row:
                 raise HTTPException(404, "Projet introuvable.")
             project = json.loads(row[0])
             if project["revision"] != revision:
-                raise HTTPException(409, "Le projet a changé. Rechargez sa dernière version.")
-            if signature(changes.get("sketch", project["sketch"]), changes.get("settings", project["settings"])) != signature(project["sketch"], project["settings"]):
+                raise HTTPException(
+                    409, "Le projet a changé. Rechargez sa dernière version."
+                )
+            if signature(
+                changes.get("sketch", project["sketch"]),
+                changes.get("settings", project["settings"]),
+            ) != signature(project["sketch"], project["settings"]):
                 project["validated_variant_id"] = None
-            if "dimensions" in changes and changes["dimensions"] != project["dimensions"]:
+            if (
+                "dimensions" in changes
+                and changes["dimensions"] != project["dimensions"]
+            ):
                 project["cad"] = None
             project.update(changes)
             project["revision"] += 1
             project["updated_at"] = time.time()
-            db.execute("UPDATE projects SET data=? WHERE id=?", (json.dumps(project), project_id))
+            db.execute(
+                "UPDATE projects SET data=? WHERE id=?",
+                (json.dumps(project), project_id),
+            )
             return project
 
     def assert_revision(self, project_id, revision):
         p = self.project(project_id)
         if p["revision"] != revision:
-            raise HTTPException(409, "Le projet a changé. Rechargez sa dernière version.")
+            raise HTTPException(
+                409, "Le projet a changé. Rechargez sa dernière version."
+            )
         return p
 
     def save_image(self, image, name):
@@ -92,8 +126,13 @@ class Store:
         temporary = path.with_suffix(".tmp")
         image.save(temporary, format="PNG")
         temporary.replace(path)
-        asset = {"id": asset_id, "url": f"/api/assets/{asset_id}", "name": Path(name).name,
-                 "width": image.width, "height": image.height}
+        asset = {
+            "id": asset_id,
+            "url": f"/api/assets/{asset_id}",
+            "name": Path(name).name,
+            "width": image.width,
+            "height": image.height,
+        }
         with self.connect() as db:
             db.execute("INSERT INTO assets VALUES (?,?)", (asset_id, json.dumps(asset)))
         return asset
@@ -110,8 +149,15 @@ class Store:
                     background = Image.new("RGBA", image.size, "white")
                     image = Image.alpha_composite(background, rgba).convert("RGB")
                 return self.save_image(image, name)
-        except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
-            raise HTTPException(422, "Choisissez une image JPG, PNG ou WebP lisible.") from None
+        except (
+            UnidentifiedImageError,
+            OSError,
+            ValueError,
+            Image.DecompressionBombError,
+        ):
+            raise HTTPException(
+                422, "Choisissez une image JPG, PNG ou WebP lisible."
+            ) from None
 
     def asset_path(self, asset_id):
         with self.connect() as db:
@@ -126,15 +172,37 @@ class Store:
             if not project["original"]:
                 raise HTTPException(422, "Importez un croquis avant de le recadrer.")
             with Image.open(self.asset_path(project["original"]["id"])) as image:
-                if data.x + data.width > image.width or data.y + data.height > image.height:
-                    raise HTTPException(422, "Le cadre doit rester dans l’image originale.")
-                asset = self.save_image(image.crop((data.x, data.y, data.x + data.width, data.y + data.height)), "croquis-recadre.png")
-            return self.update(project_id, data.revision, {"sketch": asset, "crop": data.model_dump(exclude={"revision"})})
+                if (
+                    data.x + data.width > image.width
+                    or data.y + data.height > image.height
+                ):
+                    raise HTTPException(
+                        422, "Le cadre doit rester dans l’image originale."
+                    )
+                asset = self.save_image(
+                    image.crop(
+                        (data.x, data.y, data.x + data.width, data.y + data.height)
+                    ),
+                    "croquis-recadre.png",
+                )
+            return self.update(
+                project_id,
+                data.revision,
+                {"sketch": asset, "crop": data.model_dump(exclude={"revision"})},
+            )
 
     def all_jobs(self, project_id=None):
         with self.connect() as db:
-            rows = db.execute("SELECT data FROM jobs WHERE project_id=?", (project_id,)) if project_id else db.execute("SELECT data FROM jobs")
-            return sorted([json.loads(r[0]) for r in rows], key=lambda j: j["created_at"], reverse=True)
+            rows = (
+                db.execute("SELECT data FROM jobs WHERE project_id=?", (project_id,))
+                if project_id
+                else db.execute("SELECT data FROM jobs")
+            )
+            return sorted(
+                [json.loads(r[0]) for r in rows],
+                key=lambda j: j["created_at"],
+                reverse=True,
+            )
 
     def job(self, job_id):
         with self.connect() as db:
@@ -154,35 +222,66 @@ class Store:
         with self.lock:
             project = self.assert_revision(project_id, data.revision)
             if not project["sketch"]:
-                raise HTTPException(422, "Importez un croquis avant de lancer une génération.")
+                raise HTTPException(
+                    422, "Importez un croquis avant de lancer une génération."
+                )
             parent = None
             if data.kind == "scene":
                 if not project["validated_variant_id"]:
-                    raise HTTPException(422, "Validez un rendu studio avant de le mettre en situation.")
+                    raise HTTPException(
+                        422, "Validez un rendu studio avant de le mettre en situation."
+                    )
                 parent = self.job(project["validated_variant_id"])
-            if any(j["status"] in ("queued", "running") and j["kind"] == data.kind for j in self.all_jobs(project_id)):
-                raise HTTPException(409, "Une opération de ce type est déjà en cours pour ce projet.")
+            if any(
+                j["status"] in ("queued", "running") and j["kind"] == data.kind
+                for j in self.all_jobs(project_id)
+            ):
+                raise HTTPException(
+                    409, "Une opération de ce type est déjà en cours pour ce projet."
+                )
             job = {
-                "id": uuid.uuid4().hex, "project_id": project_id, "kind": data.kind,
-                "status": "queued", "phase": "En file locale", "error": None,
-                "created_at": time.time(), "started_at": None, "finished_at": None,
-                "settings": project["settings"], "sketch": project["sketch"],
+                "id": uuid.uuid4().hex,
+                "project_id": project_id,
+                "kind": data.kind,
+                "status": "queued",
+                "phase": "En file locale",
+                "error": None,
+                "created_at": time.time(),
+                "started_at": None,
+                "finished_at": None,
+                "settings": project["settings"],
+                "sketch": project["sketch"],
                 "signature": signature(project["sketch"], project["settings"]),
                 "seed": data.seed if data.seed is not None else secrets.randbits(32),
-                "output": None, "result": None, "comfy_prompt_id": None,
+                "output": None,
+                "result": None,
+                "comfy_prompt_id": None,
                 "parent_id": parent["id"] if parent else None,
                 "source": parent["output"] if parent else None,
             }
             with self.connect() as db:
-                db.execute("INSERT INTO jobs VALUES (?,?,?)", (job["id"], project_id, json.dumps(job)))
+                db.execute(
+                    "INSERT INTO jobs VALUES (?,?,?)",
+                    (job["id"], project_id, json.dumps(job)),
+                )
             return job
 
     def validate(self, project_id, data):
         with self.lock:
             project = self.assert_revision(project_id, data.revision)
             job = self.job(data.job_id)
-            if job["project_id"] != project_id or job["kind"] != "render" or job["status"] != "succeeded" or not job["output"]:
+            if (
+                job["project_id"] != project_id
+                or job["kind"] != "render"
+                or job["status"] != "succeeded"
+                or not job["output"]
+            ):
                 raise HTTPException(422, "Choisissez un rendu terminé de ce projet.")
             if job["signature"] != signature(project["sketch"], project["settings"]):
-                raise HTTPException(422, "Ce rendu correspond à un autre croquis ou à d’autres réglages. Reprenez ses réglages ou générez un nouveau rendu.")
-            return self.update(project_id, data.revision, {"validated_variant_id": job["id"]})
+                raise HTTPException(
+                    422,
+                    "Ce rendu correspond à un autre croquis ou à d’autres réglages. Reprenez ses réglages ou générez un nouveau rendu.",
+                )
+            return self.update(
+                project_id, data.revision, {"validated_variant_id": job["id"]}
+            )

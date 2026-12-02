@@ -26,6 +26,12 @@ export interface Project {
   validated_variant_id: string | null;
   updated_at: number;
   jobs: Job[];
+  cad: {
+    id: string;
+    validated: boolean;
+    files: string[];
+    urls: Record<string, string>;
+  } | null;
 }
 export interface Job {
   id: string;
@@ -41,19 +47,32 @@ export interface Job {
   created_at: number;
   started_at: number | null;
   finished_at: number | null;
-  result: { description: string; points_a_verifier: string[]; cotes_lisibles: string[] } | null;
+  result: {
+    description: string;
+    points_a_verifier: string[];
+    cotes_lisibles: string[];
+  } | null;
   parent_id: string | null;
 }
-export type ProjectChanges = Partial<Pick<Project, "name" | "settings" | "dimensions" | "stage">>;
+export type ProjectChanges = Partial<
+  Pick<Project, "name" | "settings" | "dimensions" | "stage">
+>;
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...init,
-    headers: init?.body instanceof FormData ? init.headers : { "Content-Type": "application/json", ...init?.headers },
+    headers:
+      init?.body instanceof FormData
+        ? init.headers
+        : { "Content-Type": "application/json", ...init?.headers },
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new Error(typeof body?.detail === "string" ? body.detail : "La demande a échoué. Vérifiez vos données et le serveur local.");
+    throw new Error(
+      typeof body?.detail === "string"
+        ? body.detail
+        : "La demande a échoué. Vérifiez vos données et le serveur local.",
+    );
   }
   return response.json();
 }

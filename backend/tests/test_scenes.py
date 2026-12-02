@@ -1,5 +1,3 @@
-import io
-
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -13,12 +11,25 @@ def test_scene_requires_validated_studio_parent_and_keeps_snapshot(tmp_path):
     with TestClient(app) as client:
         p = project_with_sketch(client)
         url = f"/api/projects/{p['id']}"
-        assert client.post(url + "/jobs", json={"revision": p["revision"], "kind": "scene"}).status_code == 422
-        render = client.post(url + "/jobs", json={"revision": p["revision"], "kind": "render"}).json()
-        output = app.state.store.save_image(Image.new("RGB", (512, 512), "blue"), "render.png")
+        assert (
+            client.post(
+                url + "/jobs", json={"revision": p["revision"], "kind": "scene"}
+            ).status_code
+            == 422
+        )
+        render = client.post(
+            url + "/jobs", json={"revision": p["revision"], "kind": "render"}
+        ).json()
+        output = app.state.store.save_image(
+            Image.new("RGB", (512, 512), "blue"), "render.png"
+        )
         app.state.store.update_job(render["id"], status="succeeded", output=output)
-        p = client.post(url + "/validate", json={"revision": p["revision"], "job_id": render["id"]}).json()
-        scene = client.post(url + "/jobs", json={"revision": p["revision"], "kind": "scene"})
+        p = client.post(
+            url + "/validate", json={"revision": p["revision"], "job_id": render["id"]}
+        ).json()
+        scene = client.post(
+            url + "/jobs", json={"revision": p["revision"], "kind": "scene"}
+        )
         assert scene.status_code == 202
         assert scene.json()["parent_id"] == render["id"]
         assert scene.json()["source"]["id"] == output["id"]
