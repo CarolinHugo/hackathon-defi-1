@@ -1504,3 +1504,20 @@ input::placeholder {
     scroll-behavior: auto !important;
   }
 }
+
+/* Local project workflow */
+.connection-screen { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 32px; text-align: center; }
+.breadcrumb select { background: transparent; border: 0; color: var(--ink); max-width: 220px; font: inherit; }
+.save-status { font-size: 11px; color: #788076; }
+.topbar-actions { display: flex; align-items: center; gap: 16px; }
+.empty-canvas { display: flex; flex-direction: column; align-items: center; gap: 20px; padding: 64px 24px; color: #778071; }
+.crop-image-wrap { position: relative; display: inline-block; max-width: 100%; max-height: 100%; line-height: 0; }
+.sketch-canvas .crop-image-wrap img { display: block; max-width: 100%; max-height: 480px; width: auto; height: auto; object-fit: contain; }
+.crop-box { position: absolute; border: 2px solid #b85936; background: #b8593612; pointer-events: none; box-shadow: 0 0 0 1px #fff8; }
+.crop-controls { margin-top: 24px; }
+.crop-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0; }
+.crop-presets button { border: 1px solid #deded5; border-radius: 6px; padding: 7px 9px; font-size: 11px; background: white; }
+.range-field { display: block; margin: 14px 0; font-size: 12px; }
+.range-field span { display: flex; justify-content: space-between; }
+.range-field input { width: 100%; accent-color: #b85936; margin-top: 8px; }
+@media (max-width: 600px) { .save-status { display: none; } .topbar-actions { gap: 5px; } .breadcrumb select { max-width: 140px; } }

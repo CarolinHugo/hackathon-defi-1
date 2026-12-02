@@ -28,4 +28,8 @@ Ouvrir <http://127.0.0.1:5173>. `pnpm build` vérifie les types TypeScript et co
 
 Cette première maquette React permet d’importer un croquis, de comparer les références Atto, de choisir et valider une finition, puis d’exporter la sélection en ZIP. L’écran de fabrication permet de renseigner et télécharger des paramètres en JSON.
 
-Les visuels de référence sont fournis par Anthony, © Anthony, avec son accord pour le hackathon. La génération IA, la CAO et les exports CNC restent à raccorder. Les modifications de la maquette sont conservées pendant la session du navigateur.
+Les visuels de référence sont fournis par Anthony, © Anthony, avec son accord pour le hackathon. La génération IA, la CAO et les exports CNC restent à raccorder. Les projets, croquis et cadrages sont enregistrés dans SQLite et dans le dossier local `.local-data/`, exclu de Git. Ils sont conservés après rechargement du navigateur.
+
+### Serveur local
+
+Installer les dépendances avec `uv sync --directory backend`, puis lancer `pnpm api` dans un terminal et `pnpm dev` dans un autre. Ouvrir http://127.0.0.1:5173/. Le serveur API écoute uniquement sur 127.0.0.1:8787. `pnpm test` vérifie la persistance, les écritures concurrentes et les imports/recadrages.

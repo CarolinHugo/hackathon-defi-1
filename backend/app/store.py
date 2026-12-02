@@ -1,0 +1,125 @@
+import io
+import json
+import sqlite3
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from fastapi import HTTPException
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+from .schemas import Settings
+
+
+class Store:
+    def __init__(self, root: Path):
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+        (self.root / "assets").mkdir(exist_ok=True)
+        self.lock = threading.RLock()
+        with self.connect() as db:
+            db.executescript("""
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, data TEXT NOT NULL);
+            """)
+
+    def connect(self):
+        return sqlite3.connect(self.root / "projects.sqlite3", timeout=15)
+
+    def project(self, project_id):
+        with self.connect() as db:
+            row = db.execute("SELECT data FROM projects WHERE id=?", (project_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Projet introuvable.")
+        return json.loads(row[0])
+
+    def projects(self):
+        with self.connect() as db:
+            return sorted([json.loads(r[0]) for r in db.execute("SELECT data FROM projects")], key=lambda p: p["updated_at"], reverse=True)
+
+    def create(self, name):
+        project = {
+            "id": uuid.uuid4().hex, "name": name, "revision": 0,
+            "created_at": time.time(), "updated_at": time.time(),
+            "settings": Settings().model_dump(), "stage": "sketch",
+            "dimensions": {"height": "", "width": "", "depth": "", "thickness": ""},
+            "original": None, "sketch": None, "crop": None,
+            "validated_variant_id": None, "cad": None,
+        }
+        with self.connect() as db:
+            db.execute("INSERT INTO projects VALUES (?,?)", (project["id"], json.dumps(project)))
+        return project
+
+    def update(self, project_id, revision, changes):
+        with self.lock, self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT data FROM projects WHERE id=?", (project_id,)).fetchone()
+            if not row:
+                raise HTTPException(404, "Projet introuvable.")
+            project = json.loads(row[0])
+            if project["revision"] != revision:
+                raise HTTPException(409, "Le projet a changé. Rechargez sa dernière version.")
+            if any(k in changes and changes[k] != project[k] for k in ("settings", "sketch")):
+                project["validated_variant_id"] = None
+            if "dimensions" in changes and changes["dimensions"] != project["dimensions"]:
+                project["cad"] = None
+            project.update(changes)
+            project["revision"] += 1
+            project["updated_at"] = time.time()
+            db.execute("UPDATE projects SET data=? WHERE id=?", (json.dumps(project), project_id))
+            return project
+
+    def assert_revision(self, project_id, revision):
+        p = self.project(project_id)
+        if p["revision"] != revision:
+            raise HTTPException(409, "Le projet a changé. Rechargez sa dernière version.")
+        return p
+
+    def save_image(self, image, name):
+        image = image.convert("RGB")
+        asset_id = uuid.uuid4().hex
+        path = self.root / "assets" / f"{asset_id}.png"
+        temporary = path.with_suffix(".tmp")
+        image.save(temporary, format="PNG")
+        temporary.replace(path)
+        asset = {"id": asset_id, "url": f"/api/assets/{asset_id}", "name": Path(name).name,
+                 "width": image.width, "height": image.height}
+        with self.connect() as db:
+            db.execute("INSERT INTO assets VALUES (?,?)", (asset_id, json.dumps(asset)))
+        return asset
+
+    def import_image(self, content, name):
+        try:
+            with Image.open(io.BytesIO(content)) as source:
+                if source.format not in ("PNG", "JPEG", "WEBP"):
+                    raise ValueError("Format non pris en charge")
+                source.load()
+                image = ImageOps.exif_transpose(source)
+                if image.mode in ("RGBA", "LA") or "transparency" in image.info:
+                    rgba = image.convert("RGBA")
+                    background = Image.new("RGBA", image.size, "white")
+                    image = Image.alpha_composite(background, rgba).convert("RGB")
+                return self.save_image(image, name)
+        except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+            raise HTTPException(422, "Choisissez une image JPG, PNG ou WebP lisible.") from None
+
+    def asset_path(self, asset_id):
+        with self.connect() as db:
+            row = db.execute("SELECT id FROM assets WHERE id=?", (asset_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Image introuvable.")
+        return self.root / "assets" / f"{row[0]}.png"
+
+    def crop(self, project_id, data):
+        with self.lock:
+            project = self.assert_revision(project_id, data.revision)
+            if not project["original"]:
+                raise HTTPException(422, "Importez un croquis avant de le recadrer.")
+            with Image.open(self.asset_path(project["original"]["id"])) as image:
+                if data.x + data.width > image.width or data.y + data.height > image.height:
+                    raise HTTPException(422, "Le cadre doit rester dans l’image originale.")
+                asset = self.save_image(image.crop((data.x, data.y, data.x + data.width, data.y + data.height)), "croquis-recadre.png")
+            return self.update(project_id, data.revision, {"sketch": asset, "crop": data.model_dump(exclude={"revision"})})
